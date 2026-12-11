@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Briefcase, Loader2, MapPin, Mic, Target } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { AuthScreen } from './components/AuthScreen'
 import { AppShell } from './components/AppShell'
+import { MaletaView } from './components/MaletaView'
+import { MetasView } from './components/MetasView'
 import { ProfileModal } from './components/ProfileModal'
 import { RutaView, type ActiveCheckIn } from './components/RutaView'
-import { formatDistance } from './lib/geo'
+import { VoiceCrmView } from './components/VoiceCrmView'
 import { supabase } from './lib/supabase'
-import type { AppTab, Perfil } from './types/database'
+import type { AppTab, Perfil, Visita } from './types/database'
 
 const PERFIL_COLUMNS =
   'id, codigo, nombre_completo, telefono, correo, rol, zona, inicio_ruta_direccion, inicio_ruta_lat, inicio_ruta_lng, dias_habiles_mes, meta_diaria_medicos, meta_diaria_farmacias, meta_diaria_nutriologos'
@@ -29,37 +31,44 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('ruta')
   const [activeCheckIn, setActiveCheckIn] = useState<ActiveCheckIn | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [dataRefreshTick, setDataRefreshTick] = useState(0)
 
-  const loadUserContext = useCallback(async (userId: string) => {
-    setPerfilLoading(true)
-    setPerfilError(null)
-    try {
-      const [{ data: perfilData, error: pErr }, { data: visitasData, error: vErr }] =
-        await Promise.all([
-          supabase.from('perfiles').select(PERFIL_COLUMNS).eq('id', userId).single(),
-          supabase
-            .from('visitas')
-            .select('id, cliente_id')
-            .eq('usuario_id', userId)
-            .eq('estatus', 'realizada')
-            .gte('fecha_checkin', getLocalStartOfDayIso()),
-        ])
+  const refreshTodayVisits = useCallback(async (userId: string) => {
+    const { data: visitasData, error: vErr } = await supabase
+      .from('visitas')
+      .select('id, cliente_id')
+      .eq('usuario_id', userId)
+      .eq('estatus', 'realizada')
+      .gte('fecha_checkin', getLocalStartOfDayIso())
 
-      if (pErr) {
-        setPerfilError(pErr.message)
-        setPerfil(null)
-      } else {
-        setPerfil(perfilData as Perfil)
-      }
-
-      if (!vErr && visitasData) {
-        setVisitasHoy(visitasData.length)
-        setVisitedTodayIds(new Set(visitasData.map((v) => v.cliente_id)))
-      }
-    } finally {
-      setPerfilLoading(false)
+    if (!vErr && visitasData) {
+      setVisitasHoy(visitasData.length)
+      setVisitedTodayIds(new Set(visitasData.map((v) => v.cliente_id)))
     }
   }, [])
+
+  const loadUserContext = useCallback(
+    async (userId: string) => {
+      setPerfilLoading(true)
+      setPerfilError(null)
+      try {
+        const [{ data: perfilData, error: pErr }] = await Promise.all([
+          supabase.from('perfiles').select(PERFIL_COLUMNS).eq('id', userId).single(),
+          refreshTodayVisits(userId),
+        ])
+
+        if (pErr) {
+          setPerfilError(pErr.message)
+          setPerfil(null)
+        } else {
+          setPerfil(perfilData as Perfil)
+        }
+      } finally {
+        setPerfilLoading(false)
+      }
+    },
+    [refreshTodayVisits]
+  )
 
   useEffect(() => {
     let mounted = true
@@ -97,6 +106,13 @@ export default function App() {
   async function handleSignOut() {
     setProfileOpen(false)
     await supabase.auth.signOut()
+  }
+
+  function handleVisitSaved(_visita: Visita) {
+    if (perfil) {
+      void refreshTodayVisits(perfil.id)
+    }
+    setDataRefreshTick((t) => t + 1)
   }
 
   if (!authReady) {
@@ -168,56 +184,22 @@ export default function App() {
         {activeTab !== 'ruta' && (
           <div className="p-4 sm:p-6">
             {activeTab === 'voz' && (
-              <div className="space-y-4">
-                {activeCheckIn && (
-                  <div className="rounded-2xl bg-white border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                        Check-in activo
-                      </p>
-                      <p className="text-base font-bold text-slate-900">
-                        {activeCheckIn.cliente.nombre}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {activeCheckIn.cliente.especialidad_o_giro} · Distancia:{' '}
-                        <span className="font-mono font-semibold">
-                          {formatDistance(activeCheckIn.distanciaMetros)}
-                        </span>
-                      </p>
-                    </div>
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold border ${
-                        activeCheckIn.coincideUbicacion
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : 'bg-amber-50 border-amber-200 text-amber-800'
-                      }`}
-                    >
-                      {activeCheckIn.coincideUbicacion
-                        ? 'Geocerca <= 200m'
-                        : 'Fuera de rango > 200m'}
-                    </span>
-                  </div>
-                )}
-                <TabPlaceholder
-                  icon={Mic}
-                  title="Voice-to-CRM"
-                  description="Grabadora de voz conectada a Gemini para estructurar visitas y muestras en 1 toque."
-                />
-              </div>
+              <VoiceCrmView
+                perfil={perfil}
+                activeCheckIn={activeCheckIn}
+                onVisitSaved={handleVisitSaved}
+                onGoToRuta={() => setActiveTab('ruta')}
+              />
             )}
             {activeTab === 'metas' && (
-              <TabPlaceholder
-                icon={Target}
-                title="Metas Mensuales"
-                description="Avance en vivo de médicos, farmacias y nutriólogos desde v_avance_metas_representante."
+              <MetasView
+                perfil={perfil}
+                visitasHoy={visitasHoy}
+                refreshTick={dataRefreshTick}
               />
             )}
             {activeTab === 'maleta' && (
-              <TabPlaceholder
-                icon={Briefcase}
-                title="Maleta de Muestras"
-                description="Inventario en tiempo real de tus 20 productos con alertas de stock bajo."
-              />
+              <MaletaView perfil={perfil} refreshTick={dataRefreshTick} />
             )}
           </div>
         )}
@@ -232,27 +214,5 @@ export default function App() {
         />
       )}
     </>
-  )
-}
-
-function TabPlaceholder({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon: typeof MapPin
-  title: string
-  description: string
-}) {
-  return (
-    <div className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 flex flex-col items-start gap-3">
-      <div className="h-11 w-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-        <Icon className="h-5 w-5" />
-      </div>
-      <div>
-        <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-        <p className="text-sm text-slate-600 mt-1">{description}</p>
-      </div>
-    </div>
   )
 }
