@@ -9,6 +9,7 @@ import { MaletaView } from './components/MaletaView'
 import { MetasView } from './components/MetasView'
 import { ProfileModal } from './components/ProfileModal'
 import { RutaView, type ActiveCheckIn } from './components/RutaView'
+import { SplashScreen } from './components/SplashScreen'
 import { VoiceCrmView } from './components/VoiceCrmView'
 import { supabase } from './lib/supabase'
 import type { AppTab, Perfil, Visita } from './types/database'
@@ -35,6 +36,25 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [evalsOpen, setEvalsOpen] = useState(false)
   const [dataRefreshTick, setDataRefreshTick] = useState(0)
+  const [lowStockCount, setLowStockCount] = useState(0)
+  const [showSplash, setShowSplash] = useState(false)
+  const hideSplash = useCallback(() => setShowSplash(false), [])
+
+  useEffect(() => {
+    if (!perfil) return
+    let mounted = true
+    void supabase
+      .from('inventario_muestras')
+      .select('id', { count: 'exact', head: true })
+      .eq('usuario_id', perfil.id)
+      .lte('cantidad_disponible', 2)
+      .then(({ count }) => {
+        if (mounted) setLowStockCount(count ?? 0)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [perfil, dataRefreshTick])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -98,12 +118,16 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
       setAuthReady(true)
       if (nextSession?.user) {
+        if (event === 'SIGNED_IN') {
+          setShowSplash(true)
+        }
         void loadUserContext(nextSession.user.id)
       } else {
+        setShowSplash(false)
         setPerfil(null)
         setVisitasHoy(0)
         setVisitedTodayIds(new Set())
@@ -139,6 +163,10 @@ export default function App() {
 
   if (!session) {
     return <AuthScreen />
+  }
+
+  if (showSplash) {
+    return <SplashScreen onFinished={hideSplash} />
   }
 
   if (perfilLoading && !perfil) {
@@ -181,7 +209,9 @@ export default function App() {
         onSelectTab={setActiveTab}
         visitasHoy={visitasHoy}
         metaDiariaTotal={metaDiariaTotal}
+        lowStockCount={lowStockCount}
         onOpenProfile={() => setProfileOpen(true)}
+        onOpenEvals={() => setEvalsOpen(true)}
         onSignOut={handleSignOut}
       >
         {activeTab === 'ruta' && (
