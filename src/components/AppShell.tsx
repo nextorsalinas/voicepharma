@@ -103,8 +103,8 @@ export function AppShell({
         aria-current={isActive ? 'page' : undefined}
         className={`group relative flex items-center rounded-xl transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
           expanded
-            ? 'h-11 px-3 gap-3 justify-start'
-            : 'h-12 w-11 mx-auto flex-col justify-center gap-0.5'
+            ? 'h-11 px-3.5 gap-3 justify-start'
+            : 'h-14 w-14 mx-auto flex-col justify-center gap-1'
         } ${
           isActive
             ? 'bg-emerald-50 text-[#00875A] ring-1 ring-inset ring-emerald-200/90'
@@ -147,7 +147,7 @@ export function AppShell({
         {!expanded && item.id === 'maleta' && lowStockCount > 0 && (
           <span
             aria-label={`${lowStockCount} productos con stock bajo`}
-            className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white ring-2 ring-white font-mono text-[10px] font-bold leading-4 text-center tabular-nums"
+            className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white ring-2 ring-white font-mono text-[10px] font-bold leading-4 text-center tabular-nums"
           >
             {lowStockCount}
           </span>
@@ -210,7 +210,7 @@ export function AppShell({
       <aside
         aria-label="Navegación principal"
         className={`hidden md:flex shrink-0 bg-white text-slate-600 flex-col justify-between border-r border-slate-200 select-none transition-[width] duration-200 ease-out z-30 ${
-          expanded ? 'w-48' : 'w-14'
+          expanded ? 'w-56' : 'w-[72px]'
         }`}
       >
         <div className="flex flex-col">
@@ -238,7 +238,7 @@ export function AppShell({
             </button>
           </div>
 
-          <nav className="flex flex-col gap-1.5 p-1.5 pt-3">{NAV_ITEMS.map(renderRailButton)}</nav>
+          <nav className="flex flex-col gap-2.5 px-2 py-4">{NAV_ITEMS.map(renderRailButton)}</nav>
         </div>
 
         <div className="p-1.5 pb-3 border-t border-slate-200">
