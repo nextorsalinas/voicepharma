@@ -34,7 +34,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'ruta', label: 'Zona planeada', shortLabel: 'Ruta', icon: MapPin },
-  { id: 'voz', label: 'Registrar Visita', shortLabel: 'Visita', icon: Mic },
+  { id: 'voz', label: 'Agente', shortLabel: 'Agente', icon: Mic },
   { id: 'clientes', label: 'Clientes', shortLabel: 'Clientes', icon: Users },
   { id: 'metas', label: 'Metas', shortLabel: 'Metas', icon: Target },
   { id: 'maleta', label: 'Muestras Visitas', shortLabel: 'Muestras', icon: BriefcaseMedical },

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUp,
@@ -7,14 +7,11 @@ import {
   FileText,
   Loader2,
   MapPin,
-  Mic,
   Plus,
   Square,
   Trash2,
-  Volume2,
 } from 'lucide-react'
-import { useGeminiLive } from '../hooks/useGeminiLive'
-import { formatDistance } from '../lib/geo'
+import { buildDailyRoute, formatDistance } from '../lib/geo'
 import { supabase } from '../lib/supabase'
 import type {
   Cliente,
@@ -52,6 +49,17 @@ interface ExtractedVisit {
   resumen_ejecutivo: string
 }
 
+interface ChatMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+interface InventarioItem {
+  producto_id: string
+  cantidad_disponible: number
+  productos: { nombre: string; sku: string } | { nombre: string; sku: string }[] | null
+}
+
 interface VoiceCrmViewProps {
   perfil: Perfil
   activeCheckIn: ActiveCheckIn | null
@@ -59,16 +67,10 @@ interface VoiceCrmViewProps {
   onGoToRuta: () => void
 }
 
-const PRESET_FARMACIA =
-  'Visité Farmacia La Luz, dejé 3 muestras de MegaCalma, entregué 2 de NutriSol, y el GlucoDía está en stock bajo en mostrador; sugiero resurtir 10 piezas.'
-const PRESET_MEDICO =
-  'Visité a Lorenzo Herrera Tapia, le presenté MegaCalma y FlexiVida, le dejé 4 muestras de MegaCalma y quedó con interés alto; agendar seguimiento en 15 días.'
-
-const VOICE_OPTIONS = [
-  { id: 'Zephyr', label: 'Voz Zephyr · Natural' },
-  { id: 'Aoede', label: 'Voz Aoede · Cálida' },
-  { id: 'Kore', label: 'Voz Kore · Clara' },
-] as const
+function getLocalStartOfDayIso(): string {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString()
+}
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -87,16 +89,19 @@ export function VoiceCrmView({
   perfil,
   activeCheckIn,
   onVisitSaved,
-  onGoToRuta,
 }: VoiceCrmViewProps) {
-  const [voiceMode, setVoiceMode] = useState<'live' | 'dictado'>('live')
-  const [selectedVoice, setSelectedVoice] = useState<string>('Zephyr')
   const [productos, setProductos] = useState<Producto[]>([])
-  const [clientesFallback, setClientesFallback] = useState<Cliente[]>([])
-  const [selectedClienteId, setSelectedClienteId] = useState<string>(
-    activeCheckIn?.cliente.id ?? ''
-  )
+  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [visitedTodayIds, setVisitedTodayIds] = useState<Set<string>>(new Set())
+  const [inventario, setInventario] = useState<InventarioItem[]>([])
+  const [matchedCliente, setMatchedCliente] = useState<Cliente | null>(null)
 
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
+    {
+      role: 'assistant',
+      text: `Hola ${perfil.nombre_completo.split(' ')[0]}, soy tu Agente VoicePharma. Puedes dictarme una visita para guardarla o preguntarme por tu plan del día y tus muestras.`,
+    },
+  ])
   const [notaTexto, setNotaTexto] = useState('')
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
@@ -110,20 +115,23 @@ export function VoiceCrmView({
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
   const textInputRef = useRef<HTMLInputElement | null>(null)
-  const live = useGeminiLive()
-  const liveActive = live.status === 'connecting' || live.status === 'listening'
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    if (activeCheckIn?.cliente.id) {
-      setSelectedClienteId(activeCheckIn.cliente.id)
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [chatMessages])
+
+  useEffect(() => {
+    if (activeCheckIn?.cliente) {
+      setMatchedCliente(activeCheckIn.cliente)
       setSavedVisita(null)
     }
   }, [activeCheckIn])
 
   useEffect(() => {
     let mounted = true
-    async function loadCatalogAndClients() {
-      const [{ data: prods }, { data: clis }] = await Promise.all([
+    async function loadAgentContext() {
+      const [{ data: prods }, { data: clis }, { data: vis }, { data: inv }] = await Promise.all([
         supabase
           .from('productos')
           .select('id, sku, nombre, categoria, presentacion, argumento_clave, activo')
@@ -135,20 +143,30 @@ export function VoiceCrmView({
             'id, tipo_cliente, nombre, especialidad_o_giro, segmento, direccion, telefono, correo, lat, lng, representante_id, zona'
           )
           .eq('representante_id', perfil.id)
-          .limit(30),
+          .limit(300),
+        supabase
+          .from('visitas')
+          .select('cliente_id')
+          .eq('usuario_id', perfil.id)
+          .eq('estatus', 'realizada')
+          .gte('fecha_checkin', getLocalStartOfDayIso()),
+        supabase
+          .from('inventario_muestras')
+          .select('producto_id, cantidad_disponible, productos(nombre, sku)')
+          .eq('usuario_id', perfil.id),
       ])
+
       if (!mounted) return
       setProductos((prods ?? []) as Producto[])
-      setClientesFallback((clis ?? []) as Cliente[])
-      if (!activeCheckIn?.cliente.id && clis && clis.length > 0) {
-        setSelectedClienteId((prev) => prev || clis[0].id)
-      }
+      setClientes((clis ?? []) as Cliente[])
+      setVisitedTodayIds(new Set((vis ?? []).map((v) => v.cliente_id)))
+      setInventario((inv ?? []) as unknown as InventarioItem[])
     }
-    void loadCatalogAndClients()
+    void loadAgentContext()
     return () => {
       mounted = false
     }
-  }, [perfil.id, activeCheckIn?.cliente.id])
+  }, [perfil.id])
 
   useEffect(() => {
     return () => {
@@ -156,15 +174,17 @@ export function VoiceCrmView({
     }
   }, [])
 
-  const currentCliente: Cliente | null =
-    activeCheckIn?.cliente ??
-    clientesFallback.find((c) => c.id === selectedClienteId) ??
-    null
+  const dailyPlan = useMemo(() => buildDailyRoute(clientes, perfil), [clientes, perfil])
+  const nextStop = useMemo(
+    () => dailyPlan.find((c) => !visitedTodayIds.has(c.id)) ?? dailyPlan[0] ?? null,
+    [dailyPlan, visitedTodayIds]
+  )
 
-  function speakConfirmation(text: string) {
-    if (voiceMode !== 'live' || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return
-    }
+  const targetCliente: Cliente | null =
+    activeCheckIn?.cliente ?? matchedCliente ?? nextStop ?? clientes[0] ?? null
+
+  function speakText(text: string) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     try {
       window.speechSynthesis.cancel()
       const utter = new SpeechSynthesisUtterance(text)
@@ -176,6 +196,137 @@ export function VoiceCrmView({
     }
   }
 
+  function appendExchange(userText: string, assistantText: string, shouldSpeak = false) {
+    setChatMessages((prev) => [
+      ...prev,
+      { role: 'user', text: userText },
+      { role: 'assistant', text: assistantText },
+    ])
+    if (shouldSpeak) speakText(assistantText)
+  }
+
+  function findClientInText(text: string): Cliente | null {
+    const norm = text.toLowerCase()
+    for (const c of dailyPlan) {
+      if (norm.includes(c.nombre.toLowerCase())) return c
+    }
+    for (const c of clientes) {
+      if (norm.includes(c.nombre.toLowerCase())) return c
+    }
+    return null
+  }
+
+  function tryHandleQuery(text: string, shouldSpeak = false): boolean {
+    const q = text.toLowerCase().trim()
+
+    const isVisitIntent =
+      q.includes('visité') ||
+      q.includes('visite') ||
+      q.includes('dejé') ||
+      q.includes('deje') ||
+      q.includes('entregué') ||
+      q.includes('entregue') ||
+      q.includes('presenté') ||
+      q.includes('presente') ||
+      q.includes('muestras de') ||
+      q.includes('stock bajo') ||
+      q.includes('agotado') ||
+      q.includes('resurtir') ||
+      q.includes('registrar visita')
+
+    if (isVisitIntent) return false
+
+    // 1. Consulta del plan del día / ruta / siguiente parada
+    if (
+      q.includes('plan') ||
+      q.includes('ruta') ||
+      q.includes('parada') ||
+      q.includes('siguiente') ||
+      q.includes('toca') ||
+      q.includes('agenda') ||
+      q.includes('visitas hoy')
+    ) {
+      const doneCount = dailyPlan.filter((c) => visitedTodayIds.has(c.id)).length
+      if (dailyPlan.length === 0) {
+        appendExchange(text, 'Aún estoy cargando tus paradas del día. Intenta en un segundo.', shouldSpeak)
+        return true
+      }
+
+      const nextLine = nextStop
+        ? `Tu siguiente parada es ${nextStop.nombre} (${nextStop.especialidad_o_giro})${
+            nextStop.direccion ? ` en ${nextStop.direccion}` : ''
+          }.`
+        : 'Ya completaste todas las paradas de tu plan del día.'
+
+      const summaryList = dailyPlan
+        .slice(0, 5)
+        .map((c, idx) => `${idx + 1}. ${c.nombre} ${visitedTodayIds.has(c.id) ? '(Visitado)' : '(Pendiente)'}`)
+        .join(' · ')
+
+      appendExchange(
+        text,
+        `Llevas ${doneCount} de ${dailyPlan.length} paradas hoy. ${nextLine} Primeras paradas: ${summaryList}.`,
+        shouldSpeak
+      )
+      return true
+    }
+
+    // 2. Consulta de muestras / stock / maleta
+    if (
+      q.includes('muestra') ||
+      q.includes('maleta') ||
+      q.includes('stock') ||
+      q.includes('inventario')
+    ) {
+      const total = inventario.reduce((acc, item) => acc + item.cantidad_disponible, 0)
+      const bajos = inventario
+        .filter((i) => i.cantidad_disponible <= 2)
+        .map((i) => {
+          const p = Array.isArray(i.productos) ? i.productos[0] : i.productos
+          return `${p?.nombre ?? 'Producto'} (${i.cantidad_disponible})`
+        })
+
+      const reply =
+        bajos.length > 0
+          ? `Tienes ${total} muestras en tu maleta. En alerta baja (<=2 pzas): ${bajos.join(', ')}.`
+          : `Tienes ${total} muestras disponibles en tu maleta y ningún producto en alerta baja.`
+      appendExchange(text, reply, shouldSpeak)
+      return true
+    }
+
+    // 3. Consulta de argumento clave de algún producto
+    const prodMatch = productos.find((p) => q.includes(p.nombre.toLowerCase()))
+    if (prodMatch) {
+      appendExchange(
+        text,
+        `${prodMatch.nombre} (${prodMatch.presentacion}): ${
+          prodMatch.argumento_clave ?? 'Sin argumento clave registrado.'
+        }`,
+        shouldSpeak
+      )
+      return true
+    }
+
+    // 4. Saludos / ayuda general
+    if (
+      q === 'hola' ||
+      q.includes('buenos días') ||
+      q.includes('buenas tardes') ||
+      q.includes('ayuda') ||
+      q.includes('qué puedes hacer') ||
+      q.includes('que puedes hacer')
+    ) {
+      appendExchange(
+        text,
+        'Puedo consultar tu plan del día (12 paradas), revisar las muestras de tu maleta o registrar una visita por voz o texto. Por ejemplo, dime: "¿Cuál es mi plan del día?" o cuéntame qué muestras entregaste en tu visita.',
+        shouldSpeak
+      )
+      return true
+    }
+
+    return false
+  }
+
   async function acquireAudioStream(): Promise<MediaStream> {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Tu navegador no soporta captura de audio (getUserMedia).')
@@ -184,8 +335,6 @@ export function VoiceCrmView({
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch (firstErr) {
-      // Si el dispositivo por defecto falla (NotReadableError: Could not start audio source),
-      // intentamos con otro dispositivo de entrada disponible.
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       const audioInputs = devices.filter((d) => d.kind === 'audioinput' && d.deviceId)
       for (const dev of audioInputs) {
@@ -206,9 +355,7 @@ export function VoiceCrmView({
     setSavedVisita(null)
     try {
       const stream = await acquireAudioStream()
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : undefined
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : undefined
       const recorder = preferredMime
         ? new MediaRecorder(stream, { mimeType: preferredMime })
         : new MediaRecorder(stream)
@@ -226,10 +373,13 @@ export function VoiceCrmView({
         }
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
         const base64 = await blobToBase64(blob)
-        await analyzeWithEdgeFunction({
-          audioBase64: base64,
-          mimeType: recorder.mimeType || 'audio/webm',
-        })
+        await analyzeWithEdgeFunction(
+          {
+            audioBase64: base64,
+            mimeType: recorder.mimeType || 'audio/webm',
+          },
+          true
+        )
       }
 
       mediaRecorderRef.current = recorder
@@ -243,46 +393,12 @@ export function VoiceCrmView({
       const rawMsg = err instanceof Error ? err.message : 'Error desconocido'
       if (rawMsg.toLowerCase().includes('could not start audio source')) {
         setError(
-          'El micrófono está ocupado por otra aplicación o bloqueado en la privacidad de Windows (Could not start audio source). Cierra Zoom/Teams/OBS o escribe directamente abajo.'
+          'El micrófono está ocupado por otra app o bloqueado en Windows. Escribe tu consulta o visita abajo.'
         )
       } else {
         setError(`No se pudo acceder al micrófono: ${rawMsg}`)
       }
       textInputRef.current?.focus()
-    }
-  }
-
-  useEffect(() => {
-    if (live.error) {
-      setError(`Gemini Live: ${live.error} Cambié a modo Dictado para que no pierdas la visita.`)
-      setVoiceMode('dictado')
-    }
-  }, [live.error])
-
-  async function startLive() {
-    setError(null)
-    setSavedVisita(null)
-    setExtracted(null)
-    // Si falla (p. ej. WebSocket bloqueado), el efecto de live.error pasa a Dictado (Plan B)
-    await live.start({
-      voiceName: selectedVoice,
-      cliente: currentCliente
-        ? {
-            nombre: currentCliente.nombre,
-            tipo_cliente: currentCliente.tipo_cliente,
-            especialidad_o_giro: currentCliente.especialidad_o_giro ?? undefined,
-          }
-        : null,
-    })
-  }
-
-  function finishLive() {
-    const transcript = live.stop()
-    if (transcript) {
-      setNotaTexto(transcript)
-      void analyzeWithEdgeFunction({ textoSimulado: transcript })
-    } else {
-      setError('No se escuchó ninguna nota en la conversación. Intenta de nuevo o usa Dictado.')
     }
   }
 
@@ -300,7 +416,7 @@ export function VoiceCrmView({
       lower.includes('anaquel') ||
       lower.includes('stock') ||
       lower.includes('resurtir') ||
-      currentCliente?.tipo_cliente === 'farmacia'
+      targetCliente?.tipo_cliente === 'farmacia'
 
     const detected: ExtractedProduct[] = []
     for (const p of productos) {
@@ -338,11 +454,27 @@ export function VoiceCrmView({
     }
   }
 
-  async function analyzeWithEdgeFunction(payload: {
-    audioBase64?: string
-    mimeType?: string
-    textoSimulado?: string
-  }) {
+  async function analyzeWithEdgeFunction(
+    payload: {
+      audioBase64?: string
+      mimeType?: string
+      textoSimulado?: string
+    },
+    fromMic = false
+  ) {
+    if (payload.textoSimulado && tryHandleQuery(payload.textoSimulado, fromMic)) {
+      setNotaTexto('')
+      return
+    }
+
+    const detectedCliente = payload.textoSimulado
+      ? findClientInText(payload.textoSimulado)
+      : null
+    if (detectedCliente && !activeCheckIn) {
+      setMatchedCliente(detectedCliente)
+    }
+    const clienteParaEnvio = activeCheckIn?.cliente ?? detectedCliente ?? targetCliente
+
     setAnalyzing(true)
     setError(null)
     setSavedVisita(null)
@@ -350,13 +482,12 @@ export function VoiceCrmView({
       const { data, error: fnError } = await supabase.functions.invoke('voice-to-crm', {
         body: {
           ...payload,
-          voiceName: selectedVoice,
-          cliente: currentCliente
+          cliente: clienteParaEnvio
             ? {
-                id: currentCliente.id,
-                nombre: currentCliente.nombre,
-                tipo_cliente: currentCliente.tipo_cliente,
-                especialidad_o_giro: currentCliente.especialidad_o_giro,
+                id: clienteParaEnvio.id,
+                nombre: clienteParaEnvio.nombre,
+                tipo_cliente: clienteParaEnvio.tipo_cliente,
+                especialidad_o_giro: clienteParaEnvio.especialidad_o_giro,
               }
             : undefined,
         },
@@ -366,25 +497,42 @@ export function VoiceCrmView({
       if (data?.error) throw new Error(String(data.error))
 
       const parsed = data as ExtractedVisit
+      const userTranscript = parsed.transcripcion_audio || payload.textoSimulado || 'Nota de voz'
+
+      if (!payload.textoSimulado && tryHandleQuery(userTranscript, fromMic)) {
+        return
+      }
+
+      const postMatch = findClientInText(userTranscript)
+      if (postMatch && !activeCheckIn) {
+        setMatchedCliente(postMatch)
+      }
+      const finalCliente = activeCheckIn?.cliente ?? postMatch ?? clienteParaEnvio
+
       setExtracted(parsed)
-      speakConfirmation(
-        `Listo, estructuré la visita con ${parsed.productos.length} productos. Revisa y confirma en un toque.`
+      setNotaTexto('')
+      appendExchange(
+        userTranscript,
+        `Listo, preparé el registro de tu visita${
+          finalCliente ? ` con ${finalCliente.nombre}` : ''
+        } (${parsed.productos.length} productos). Revísalo abajo y confirma en un toque.`,
+        fromMic
       )
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al invocar voice-to-crm'
       if (payload.textoSimulado) {
         const fallback = buildFallbackExtraction(payload.textoSimulado)
-        setError(
-          `Edge Function voice-to-crm no disponible (${msg}). Se cargó la extracción local para que puedas editar y guardar.`
-        )
         setExtracted(fallback)
-        speakConfirmation(
-          `Listo, detecté ${fallback.productos.length} productos. Puedes confirmar y guardar la visita.`
+        setNotaTexto('')
+        appendExchange(
+          payload.textoSimulado,
+          `Preparé el borrador de la visita${
+            clienteParaEnvio ? ` con ${clienteParaEnvio.nombre}` : ''
+          } (${fallback.productos.length} productos). Confírmalo abajo para guardarlo.`,
+          fromMic
         )
       } else {
-        setError(
-          `Error en Edge Function voice-to-crm: ${msg}. Verifica el despliegue y GEMINI_API_KEY en Supabase Secrets.`
-        )
+        setError(`No pude procesar el audio (${msg}).`)
       }
     } finally {
       setAnalyzing(false)
@@ -392,19 +540,19 @@ export function VoiceCrmView({
   }
 
   async function handleConfirmAndSave() {
-    if (!extracted || !currentCliente) return
+    if (!extracted || !targetCliente) return
     setSaving(true)
     setError(null)
 
     try {
-      const latCheckin = activeCheckIn?.latCheckin ?? currentCliente.lat ?? null
-      const lngCheckin = activeCheckIn?.lngCheckin ?? currentCliente.lng ?? null
+      const latCheckin = activeCheckIn?.latCheckin ?? targetCliente.lat ?? null
+      const lngCheckin = activeCheckIn?.lngCheckin ?? targetCliente.lng ?? null
 
       const { data: visitaData, error: visitaError } = await supabase
         .from('visitas')
         .insert({
           usuario_id: perfil.id,
-          cliente_id: currentCliente.id,
+          cliente_id: targetCliente.id,
           fecha_checkin: new Date().toISOString(),
           fecha_checkout: new Date().toISOString(),
           lat_checkin: latCheckin,
@@ -450,10 +598,14 @@ export function VoiceCrmView({
 
       const saved = visitaData as Visita
       setSavedVisita(saved)
+      setVisitedTodayIds((prev) => new Set([...prev, targetCliente.id]))
       setExtracted(null)
       setNotaTexto('')
       onVisitSaved(saved)
-      speakConfirmation('Visita guardada y muestras descontadas de tu maleta.')
+
+      const confirmMsg = `Visita con ${targetCliente.nombre} guardada y muestras descontadas de tu maleta.`
+      setChatMessages((prev) => [...prev, { role: 'assistant', text: confirmMsg }])
+      speakText(confirmMsg)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar visita.')
     } finally {
@@ -463,63 +615,33 @@ export function VoiceCrmView({
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      {/* Cliente activo / selector compacto */}
-      <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-        {activeCheckIn ? (
-          <>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5" />
-                Check-in GPS activo
-              </p>
-              <p className="text-sm font-bold text-slate-900 truncate">
-                {activeCheckIn.cliente.nombre}
-              </p>
-            </div>
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-mono font-semibold border ${
-                activeCheckIn.coincideUbicacion
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}
-            >
-              {formatDistance(activeCheckIn.distanciaMetros)} ·{' '}
-              {activeCheckIn.coincideUbicacion ? '<=200m' : '>200m'}
+      {/* Badge sutil solo si viene con Check-in GPS desde Ruta */}
+      {activeCheckIn && (
+        <div className="rounded-2xl bg-white border border-emerald-200 px-4 py-2.5 flex items-center justify-between gap-3 shadow-xs">
+          <div className="min-w-0 flex items-center gap-2">
+            <MapPin className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+              {activeCheckIn.cliente.nombre}
             </span>
-          </>
-        ) : (
-          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex-1 min-w-0">
-              <select
-                value={selectedClienteId}
-                onChange={(e) => setSelectedClienteId(e.target.value)}
-                aria-label="Seleccionar cliente"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-emerald-600 focus:outline-none"
-              >
-                {clientesFallback.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre} ({c.tipo_cliente})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={onGoToRuta}
-              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 hover:text-emerald-700 px-3 py-2 text-xs font-semibold cursor-pointer shrink-0"
-            >
-              Elegir en Ruta
-            </button>
           </div>
-        )}
-      </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-mono font-semibold border ${
+              activeCheckIn.coincideUbicacion
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-amber-50 border-amber-200 text-amber-800'
+            }`}
+          >
+            {formatDistance(activeCheckIn.distanciaMetros)} ·{' '}
+            {activeCheckIn.coincideUbicacion ? '<=200m' : '>200m'}
+          </span>
+        </div>
+      )}
 
-      {/* Confirmación de visita guardada */}
       {savedVisita && (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-emerald-900 space-y-0.5">
-            <p className="font-bold">Visita guardada y muestras descontadas en tiempo real.</p>
+            <p className="font-bold">Visita conservada y muestras descontadas en tiempo real.</p>
             <p className="font-mono text-xs">
               Geocerca Postgres: {formatDistance(savedVisita.distancia_metros)} ·{' '}
               {savedVisita.coincide_ubicacion ? 'En sitio (<=200m)' : 'Fuera de rango (>200m)'}
@@ -535,146 +657,65 @@ export function VoiceCrmView({
         </div>
       )}
 
-      {/* Hero VoicePharma Live / Dictado */}
+      {/* Pantalla limpia del Agente: sin selectores ni botones de ejemplo */}
       <div className="rounded-3xl bg-white border border-slate-200 px-4 py-8 sm:px-8 sm:py-10 shadow-xs flex flex-col items-center text-center space-y-6">
-        {/* Toggle Pill: VoicePharma Live | Dictado */}
-        <div className="inline-flex items-center rounded-full bg-slate-100 p-1 border border-slate-200/80">
-          <button
-            type="button"
-            onClick={() => setVoiceMode('live')}
-            disabled={liveActive || recording}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-              voiceMode === 'live'
-                ? 'bg-white text-emerald-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <AudioLines className="h-4 w-4 text-emerald-600" />
-            VoicePharma Live
-          </button>
-          <button
-            type="button"
-            onClick={() => setVoiceMode('dictado')}
-            disabled={liveActive || recording}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-              voiceMode === 'dictado'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Mic className="h-4 w-4" />
-            Dictado
-          </button>
-        </div>
-
-        {/* Botón circular central esmeralda */}
         <div className="flex flex-col items-center space-y-3">
           <button
             type="button"
-            disabled={analyzing || live.status === 'connecting'}
-            onClick={() => {
-              if (voiceMode === 'live') {
-                if (liveActive) finishLive()
-                else void startLive()
-              } else if (recording) {
-                stopRecording()
-              } else {
-                void startRecording()
-              }
-            }}
-            aria-label={
-              voiceMode === 'live'
-                ? liveActive
-                  ? 'Terminar conversación'
-                  : 'Conversar en vivo'
-                : recording
-                  ? 'Detener grabación'
-                  : 'Iniciar grabación'
-            }
+            disabled={analyzing}
+            onClick={recording ? stopRecording : startRecording}
+            aria-label={recording ? 'Detener grabación' : 'Hablar con el Agente'}
             className={`h-24 w-24 rounded-full flex items-center justify-center text-white shadow-lg transition-all cursor-pointer disabled:opacity-60 ${
-              recording || live.status === 'listening'
-                ? `bg-amber-500 hover:bg-amber-600 ring-8 ring-amber-500/20 scale-105 ${live.speaking ? 'animate-pulse' : ''}`
+              recording
+                ? 'bg-amber-500 hover:bg-amber-600 ring-8 ring-amber-500/20 scale-105'
                 : 'bg-emerald-600 hover:bg-emerald-700 hover:scale-105 ring-8 ring-emerald-500/10'
             }`}
           >
-            {analyzing || live.status === 'connecting' ? (
+            {analyzing ? (
               <Loader2 className="h-9 w-9 animate-spin" />
-            ) : recording || live.status === 'listening' ? (
+            ) : recording ? (
               <Square className="h-8 w-8 fill-current" />
-            ) : voiceMode === 'live' ? (
-              <AudioLines className="h-10 w-10" />
             ) : (
-              <Mic className="h-10 w-10" />
+              <AudioLines className="h-10 w-10" />
             )}
           </button>
 
           <p className="text-sm font-medium text-slate-700">
             {analyzing
-              ? 'Procesando con Gemini...'
-              : live.status === 'connecting'
-              ? 'Conectando con Gemini Live...'
-              : live.status === 'listening'
-              ? live.speaking
-                ? 'Vera está hablando... (puedes interrumpirla)'
-                : 'Te escucho. Toca para terminar y generar la tarjeta'
+              ? 'Pensando...'
               : recording
-              ? `Escuchando... ${seconds}s (toca para detener)`
-              : voiceMode === 'live'
-              ? 'Toca para conversar en vivo'
-              : 'Toca para dictar tu nota'}
+              ? `Escuchando... ${seconds}s (toca para enviar)`
+              : 'Toca para conversar con el Agente'}
           </p>
-
-          {voiceMode === 'live' && (
-            <div className="inline-flex items-center gap-2">
-              <Volume2 className="h-4 w-4 text-emerald-600" />
-              <select
-                value={selectedVoice}
-                onChange={(e) => setSelectedVoice(e.target.value)}
-                disabled={liveActive}
-                aria-label="Seleccionar voz"
-                className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs focus:border-emerald-600 focus:outline-none cursor-pointer"
-              >
-                {VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
-        {voiceMode === 'live' && live.turns.length > 0 && (
-          <div
-            aria-live="polite"
-            className="w-full max-w-xl max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-left"
-          >
-            {live.turns.map((t, i) => (
-              <div key={i} className={`flex ${t.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <p
-                  className={`max-w-[85%] rounded-2xl px-3 py-1.5 text-xs sm:text-sm leading-snug ${
-                    t.role === 'user'
-                      ? 'bg-emerald-600 text-white rounded-br-md'
-                      : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
-                  }`}
-                >
-                  {t.text}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
+        {/* Hilo conversacional del Agente */}
+        <div
+          aria-live="polite"
+          className="w-full max-w-xl max-h-64 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-left"
+        >
+          {chatMessages.map((m, idx) => (
+            <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <p
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed ${
+                  m.role === 'user'
+                    ? 'bg-emerald-600 text-white rounded-br-md'
+                    : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md shadow-2xs'
+                }`}
+              >
+                {m.text}
+              </p>
+            </div>
+          ))}
+          <div ref={chatEndRef} />
+        </div>
 
-        {/* Barra de input tipo pill: "Dime qué necesitas hacer..." */}
+        {/* Barra de input tipo pill */}
         <form
           onSubmit={(e) => {
             e.preventDefault()
             if (!notaTexto.trim() || analyzing) return
-            if (live.status === 'listening') {
-              if (live.sendText(notaTexto)) setNotaTexto('')
-              return
-            }
-            void analyzeWithEdgeFunction({ textoSimulado: notaTexto.trim() })
+            void analyzeWithEdgeFunction({ textoSimulado: notaTexto.trim() }, false)
           }}
           className="w-full max-w-xl"
         >
@@ -701,43 +742,23 @@ export function VoiceCrmView({
             </button>
           </div>
         </form>
-
-        {/* Plan B: 2 botones rápidos de nota simulada */}
-        <div className="w-full max-w-xl pt-2 flex flex-wrap items-center justify-center gap-2">
-          <span className="text-[11px] font-medium text-slate-400">Demo rápido:</span>
-          <button
-            type="button"
-            disabled={analyzing || recording}
-            onClick={() => {
-              setNotaTexto(PRESET_FARMACIA)
-              void analyzeWithEdgeFunction({ textoSimulado: PRESET_FARMACIA })
-            }}
-            className="rounded-full border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 px-3 py-1 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-60"
-          >
-            Ejemplo Farmacia
-          </button>
-          <button
-            type="button"
-            disabled={analyzing || recording}
-            onClick={() => {
-              setNotaTexto(PRESET_MEDICO)
-              void analyzeWithEdgeFunction({ textoSimulado: PRESET_MEDICO })
-            }}
-            className="rounded-full border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 px-3 py-1 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-60"
-          >
-            Ejemplo Médico
-          </button>
-        </div>
       </div>
 
-      {/* Tarjeta editable en 1 toque */}
+      {/* Tarjeta editable en 1 toque para conservar la visita */}
       {extracted && (
         <div className="rounded-2xl bg-white border border-emerald-200 p-4 sm:p-6 space-y-5 shadow-sm">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <FileText className="h-4 w-4 text-emerald-600" />
-              Vista previa editable (1 toque)
-            </h3>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <FileText className="h-4 w-4 text-emerald-600" />
+                Visita lista para conservar
+              </h3>
+              {targetCliente && (
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Cliente: <strong className="text-slate-800">{targetCliente.nombre}</strong>
+                </p>
+              )}
+            </div>
             <span className="text-xs font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
               {extracted.productos.length} productos
             </span>
@@ -1006,7 +1027,7 @@ export function VoiceCrmView({
             </button>
             <button
               type="button"
-              disabled={saving || !currentCliente}
+              disabled={saving || !targetCliente}
               onClick={handleConfirmAndSave}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-5 py-2.5 text-xs sm:text-sm font-semibold cursor-pointer shadow-sm"
             >
