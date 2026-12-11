@@ -1,66 +1,88 @@
 import { useState, type FormEvent } from 'react'
 import {
-  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  BarChart3,
   Loader2,
   Lock,
   Mail,
   MapPin,
   Mic,
-  Sparkles,
-  TrendingUp,
+  Play,
   User,
+  UserCheck,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { DEMO_PASSWORD, getOrAssignDemoEmail, PRESENTER_EMAIL } from '../lib/demoAuth'
+import {
+  DEMO_PASSWORD,
+  getOrAssignDemoEmail,
+  getSavedDemoEmail,
+  PRESENTER_EMAIL,
+} from '../lib/demoAuth'
+
+const FLOW_STEPS = [
+  { id: 'gps', label: '1. Geocerca', icon: MapPin },
+  { id: 'voz', label: '2. Dicta o conversa', icon: Mic },
+  { id: 'live', label: '3. Objetivos y muestras en tiempo real', icon: BarChart3 },
+] as const
+
+type LoadingMode = null | 'demo' | 'manual' | 'presenter'
 
 export function AuthScreen() {
+  const [savedDemoEmail] = useState<string | null>(() => getSavedDemoEmail())
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [demoLoading, setDemoLoading] = useState(false)
+  const [loadingMode, setLoadingMode] = useState<LoadingMode>(null)
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
 
-  async function handleDemoLogin(targetEmail: string) {
+  const isBusy = loadingMode !== null
+
+  async function signInDemo(targetEmail: string, which: 'demo' | 'presenter') {
+    if (isBusy) return
     setError(null)
     setInfo(null)
-    setDemoLoading(true)
+    setLoadingMode(which)
     try {
       const { error: authError } = await supabase.auth.signInWithPassword({
         email: targetEmail,
         password: DEMO_PASSWORD,
       })
-      if (authError) {
-        setError(authError.message)
-      }
+      if (authError) setError(authError.message)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo iniciar la sesión demo.')
     } finally {
-      setDemoLoading(false)
+      setLoadingMode(null)
     }
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (isBusy) return
+    const trimmedEmail = email.trim().toLowerCase()
+    if (!trimmedEmail || !password) {
+      setError('Ingresa tu correo electrónico y contraseña.')
+      return
+    }
     setError(null)
     setInfo(null)
-    setLoading(true)
+    setLoadingMode('manual')
     try {
       if (mode === 'login') {
         const { error: authError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+          email: trimmedEmail,
           password,
         })
         if (authError) setError(authError.message)
       } else {
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: trimmedEmail,
           password,
           options: {
             data: {
-              full_name: fullName.trim() || email.split('@')[0],
+              full_name: fullName.trim() || trimmedEmail.split('@')[0],
               rol: 'representante',
             },
           },
@@ -75,231 +97,255 @@ export function AuthScreen() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error de autenticación.')
     } finally {
-      setLoading(false)
+      setLoadingMode(null)
     }
   }
 
+  const inputClass =
+    'w-full h-11 md:h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60'
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-center px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* Columna Storytelling */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-3">
-            <img
-              src="/logo.webp"
-              alt="Voicepharma CRM"
-              className="h-12 w-12 rounded-2xl object-cover shadow-sm border border-slate-200 bg-white"
-            />
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                Voicepharma CRM
-              </span>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Fuerza de ventas farmacéutica · Campo en tiempo real
+    <div className="min-h-dvh md:h-dvh w-full max-w-full bg-slate-50 text-slate-900 overflow-x-hidden md:overflow-hidden flex flex-col">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 w-full max-w-[1440px] mx-auto">
+        {/* Columna storytelling */}
+        <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-5 sm:px-8 md:px-7 lg:px-12 py-8 sm:py-10 md:py-5 lg:py-8 flex flex-col justify-between gap-6 md:gap-3 md:overflow-hidden">
+          <div className="min-w-0 space-y-6 sm:space-y-7 md:space-y-3.5 lg:space-y-5 max-w-xl md:my-auto">
+            <div className="flex items-center max-w-full overflow-hidden md:pb-4 lg:pb-5 xl:pb-6">
+              <img
+                src="/logo.webp"
+                alt="VoicePharma CRM"
+                className="md:hidden h-20 sm:h-24 w-auto max-w-full object-contain object-left select-none"
+              />
+              <div className="hidden md:flex w-[224px] lg:w-[280px] xl:w-[328px] max-w-full aspect-[4.4/1] overflow-hidden items-center justify-center">
+                <img
+                  src="/logo.webp"
+                  alt="VoicePharma CRM"
+                  className="w-[124%] max-w-none h-auto object-contain select-none pointer-events-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 md:space-y-2 lg:space-y-3">
+              <h1 className="font-display font-bold text-3xl sm:text-4xl md:text-[30px] lg:text-[40px] xl:text-[46px] tracking-tight text-slate-950 leading-[1.06] text-balance break-words">
+                Tu voz llena el CRM en 15 segundos.
+              </h1>
+              <p className="text-base sm:text-lg md:text-[13px] lg:text-[15px] xl:text-base text-slate-600 leading-relaxed md:leading-snug lg:leading-relaxed max-w-lg">
+                Los representantes en campo pierden horas capturando visitas. Habla al salir del
+                consultorio o farmacia: la IA estructura productos, valida tu ubicación a 200 m y
+                descuenta tus muestras en 1 toque.
+              </p>
+            </div>
+
+            <div
+              aria-label="Flujo de captura en campo"
+              className="flex flex-wrap items-center gap-2 md:gap-1.5 lg:gap-2"
+            >
+              {FLOW_STEPS.map((step) => {
+                const Icon = step.icon
+                return (
+                  <div
+                    key={step.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 md:px-2.5 md:py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-xs md:text-[11px] lg:text-xs font-semibold text-slate-800 max-w-full"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span className="truncate">{step.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* CTA demo en vivo (1 clic) */}
+            <div className="pt-1 md:pt-5 lg:pt-7 xl:pt-8 space-y-2.5 max-w-md">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void signInDemo(getOrAssignDemoEmail(), 'demo')}
+                className="w-full min-h-[52px] md:min-h-[44px] lg:min-h-[50px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-70 text-white font-display font-bold text-base md:text-sm lg:text-base shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                {loadingMode === 'demo' ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>Conectando representante en vivo...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-current shrink-0" />
+                    <span>Probar Demo en vivo</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </>
+                )}
+              </button>
+
+              <p className="text-xs md:text-[11px] lg:text-xs text-slate-500 leading-relaxed md:leading-snug break-words">
+                {savedDemoEmail ? (
+                  <>
+                    Sesión asignada para este navegador:{' '}
+                    <span className="font-mono font-medium text-slate-700 break-all">
+                      {savedDemoEmail}
+                    </span>{' '}
+                    (sin colisiones con otros asistentes).
+                  </>
+                ) : (
+                  'Asigna automáticamente un representante único en CDMX, GDL o MTY con cartera, metas y muestras reales en vivo.'
+                )}
               </p>
             </div>
           </div>
 
-          <div className="space-y-3">
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-900 leading-tight">
-              Tu voz llena el CRM en{' '}
-              <span className="text-emerald-600">15 segundos.</span>
-            </h1>
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-              Los representantes en campo pierden horas capturando visitas. Habla al salir del
-              consultorio o farmacia: la IA estructura productos, valida tu ubicación a 200 m y
-              descuenta tus muestras en 1 toque.
-            </p>
+          <div className="hidden md:flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 shrink-0">
+            <span className="truncate">VoicePharma CRM · Fuerza de Ventas en Campo</span>
+            <span className="font-mono text-slate-400 shrink-0">CDMX · GDL · MTY · 20 SKUs</span>
           </div>
+        </section>
 
-          {/* 3 Micro-badges visuales del flujo */}
-          <div className="flex flex-wrap gap-2.5">
-            <div className="inline-flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 shadow-xs">
-              <MapPin className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>1. Check-in GPS (&lt;=200m)</span>
-            </div>
-            <div className="inline-flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 shadow-xs">
-              <Mic className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>2. Voz → JSON con Gemini</span>
-            </div>
-            <div className="inline-flex items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 shadow-xs">
-              <TrendingUp className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>3. Metas y Maleta en vivo</span>
-            </div>
-          </div>
-
-          {/* CTA Demo en vivo (1 clic) */}
-          <div className="rounded-2xl bg-white border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-3">
-            <div className="flex items-start justify-between gap-3">
+        {/* Columna de acceso */}
+        <section className="min-w-0 min-h-0 md:col-span-5 px-5 sm:px-8 md:px-6 lg:px-10 py-8 sm:py-10 md:py-5 flex flex-col justify-center bg-slate-50 md:overflow-hidden">
+          <div className="w-full max-w-md mx-auto space-y-5 md:space-y-3.5 lg:space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 md:p-5 lg:p-6 space-y-4 md:space-y-3.5 lg:space-y-4">
               <div>
-                <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-emerald-600" />
-                  Acceso instantáneo para jueces y demo
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Asigna automáticamente un representante exclusivo con 260 clientes y maleta propia
-                  sin colisiones.
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={demoLoading || loading}
-              onClick={() => handleDemoLogin(getOrAssignDemoEmail())}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 text-white font-semibold text-sm sm:text-base px-5 py-3.5 transition-colors cursor-pointer shadow-sm"
-            >
-              {demoLoading ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  Conectando representante demo...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-5 w-5" />
-                  Probar Demo en vivo (1 clic)
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Columna Login / Sign Up */}
-        <div className="lg:col-span-5">
-          <div className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
+                <h2 className="font-display font-bold text-lg md:text-base lg:text-lg text-slate-900">
+                  {mode === 'login' ? 'Acceso con tu cuenta' : 'Crear cuenta'}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Accede con tu cuenta de representante
+                <p className="text-xs md:text-[11px] lg:text-xs text-slate-500 mt-1">
+                  {mode === 'login'
+                    ? 'Inicia sesión con tus credenciales de representante para sincronizar tu territorio.'
+                    : 'Regístrate como representante para comenzar a capturar visitas.'}
                 </p>
               </div>
-              <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login')
-                    setError(null)
-                    setInfo(null)
-                  }}
-                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                    mode === 'login'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 flex items-start gap-2 text-xs text-rose-800"
                 >
-                  Entrar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('signup')
-                    setError(null)
-                    setInfo(null)
-                  }}
-                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                    mode === 'signup'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Registro
-                </button>
-              </div>
-            </div>
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="break-words">{error}</span>
+                </div>
+              )}
 
-            {error && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800">
-                {error}
-              </div>
-            )}
+              {info && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+                  {info}
+                </div>
+              )}
 
-            {info && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-800">
-                {info}
-              </div>
-            )}
+              <form onSubmit={handleSubmit} className="space-y-4 md:space-y-3 lg:space-y-3.5">
+                {mode === 'signup' && (
+                  <div>
+                    <label htmlFor="signup-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nombre completo
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="signup-name"
+                        type="text"
+                        required
+                        disabled={isBusy}
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Ej. Laura Méndez"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {mode === 'signup' && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Nombre completo
+                  <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Correo electrónico
                   </label>
                   <div className="relative">
-                    <User className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      type="text"
+                      id="login-email"
+                      type="email"
+                      autoComplete="username"
                       required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Ej. Laura Méndez"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-emerald-600 focus:outline-none"
+                      disabled={isBusy}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="rep.cdmx.d1.r2@crm-suplementos.mx"
+                      className={inputClass}
                     />
                   </div>
                 </div>
-              )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Correo corporativo
-                </label>
-                <div className="relative">
-                  <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="rep.cdmx.d1.r2@crm-suplementos.mx"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-emerald-600 focus:outline-none"
-                  />
+                <div>
+                  <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Contraseña
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="login-password"
+                      type="password"
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      required
+                      minLength={6}
+                      disabled={isBusy}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Contraseña
-                </label>
-                <div className="relative">
-                  <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-emerald-600 focus:outline-none"
-                  />
-                </div>
-              </div>
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="w-full min-h-[46px] md:min-h-[42px] lg:min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {loadingMode === 'manual' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{mode === 'login' ? 'Verificando acceso...' : 'Creando cuenta...'}</span>
+                    </>
+                  ) : (
+                    <span>{mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}</span>
+                  )}
+                </button>
+              </form>
 
-              <button
-                type="submit"
-                disabled={loading || demoLoading}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold text-sm px-4 py-2.5 transition-colors cursor-pointer"
-              >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
-              </button>
-            </form>
+              <p className="text-center text-xs text-slate-500">
+                {mode === 'login' ? '¿Aún no tienes cuenta?' : '¿Ya tienes cuenta?'}{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(mode === 'login' ? 'signup' : 'login')
+                    setError(null)
+                    setInfo(null)
+                  }}
+                  className="font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                >
+                  {mode === 'login' ? 'Regístrate' : 'Inicia sesión'}
+                </button>
+              </p>
+            </div>
 
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-              <span>Modo presentación</span>
+            <div className="text-center">
               <button
                 type="button"
-                disabled={demoLoading || loading}
-                onClick={() => handleDemoLogin(PRESENTER_EMAIL)}
-                className="text-slate-500 hover:text-emerald-700 underline underline-offset-2 cursor-pointer"
+                disabled={isBusy}
+                onClick={() => void signInDemo(PRESENTER_EMAIL, 'presenter')}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-emerald-700 underline decoration-slate-300 hover:decoration-emerald-500 underline-offset-4 transition-colors disabled:opacity-50 cursor-pointer py-1 px-2"
               >
-                Entrar como Nestor Salinas (REP-CDMX-1-1)
+                {loadingMode === 'presenter' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                    <span>Entrando como Nestor Salinas...</span>
+                  </>
+                ) : (
+                  <>
+                    <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>Entrar como Desarrollador (Nestor Salinas)</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   )
