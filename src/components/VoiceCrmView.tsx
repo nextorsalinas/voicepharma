@@ -108,6 +108,7 @@ export function VoiceCrmView({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
+  const textInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (activeCheckIn?.cliente.id) {
@@ -172,12 +173,42 @@ export function VoiceCrmView({
     }
   }
 
+  async function acquireAudioStream(): Promise<MediaStream> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Tu navegador no soporta captura de audio (getUserMedia).')
+    }
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch (firstErr) {
+      // Si el dispositivo por defecto falla (NotReadableError: Could not start audio source),
+      // intentamos con otro dispositivo de entrada disponible.
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+      const audioInputs = devices.filter((d) => d.kind === 'audioinput' && d.deviceId)
+      for (const dev of audioInputs) {
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            audio: { deviceId: { exact: dev.deviceId } },
+          })
+        } catch {
+          // probar siguiente dispositivo
+        }
+      }
+      throw firstErr
+    }
+  }
+
   async function startRecording() {
     setError(null)
     setSavedVisita(null)
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const recorder = new MediaRecorder(stream)
+      const stream = await acquireAudioStream()
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : undefined
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream)
       chunksRef.current = []
 
       recorder.ondataavailable = (ev) => {
@@ -206,11 +237,15 @@ export function VoiceCrmView({
         setSeconds((s) => s + 1)
       }, 1000)
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? `No se pudo acceder al micrófono: ${err.message}`
-          : 'No se pudo acceder al micrófono.'
-      )
+      const rawMsg = err instanceof Error ? err.message : 'Error desconocido'
+      if (rawMsg.toLowerCase().includes('could not start audio source')) {
+        setError(
+          'El micrófono está ocupado por otra aplicación o bloqueado en la privacidad de Windows (Could not start audio source). Cierra Zoom/Teams/OBS o escribe directamente abajo.'
+        )
+      } else {
+        setError(`No se pudo acceder al micrófono: ${rawMsg}`)
+      }
+      textInputRef.current?.focus()
     }
   }
 
@@ -557,6 +592,7 @@ export function VoiceCrmView({
         >
           <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white pl-5 pr-2 py-2 shadow-sm focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
             <input
+              ref={textInputRef}
               type="text"
               value={notaTexto}
               onChange={(e) => setNotaTexto(e.target.value)}
