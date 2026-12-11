@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  ArrowUp,
+  AudioLines,
   CheckCircle2,
   FileText,
   Loader2,
+  MapPin,
   Mic,
   Plus,
-  Send,
-  Sparkles,
   Square,
   Trash2,
+  Volume2,
 } from 'lucide-react'
 import { formatDistance } from '../lib/geo'
 import { supabase } from '../lib/supabase'
@@ -61,6 +63,12 @@ const PRESET_FARMACIA =
 const PRESET_MEDICO =
   'Visité a Lorenzo Herrera Tapia, le presenté MegaCalma y FlexiVida, le dejé 4 muestras de MegaCalma y quedó con interés alto; agendar seguimiento en 15 días.'
 
+const VOICE_OPTIONS = [
+  { id: 'Zephyr', label: 'Voz Zephyr · Natural' },
+  { id: 'Aoede', label: 'Voz Aoede · Cálida' },
+  { id: 'Kore', label: 'Voz Kore · Clara' },
+] as const
+
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -80,6 +88,8 @@ export function VoiceCrmView({
   onVisitSaved,
   onGoToRuta,
 }: VoiceCrmViewProps) {
+  const [voiceMode, setVoiceMode] = useState<'live' | 'dictado'>('live')
+  const [selectedVoice, setSelectedVoice] = useState<string>('Zephyr')
   const [productos, setProductos] = useState<Producto[]>([])
   const [clientesFallback, setClientesFallback] = useState<Cliente[]>([])
   const [selectedClienteId, setSelectedClienteId] = useState<string>(
@@ -146,6 +156,21 @@ export function VoiceCrmView({
     activeCheckIn?.cliente ??
     clientesFallback.find((c) => c.id === selectedClienteId) ??
     null
+
+  function speakConfirmation(text: string) {
+    if (voiceMode !== 'live' || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return
+    }
+    try {
+      window.speechSynthesis.cancel()
+      const utter = new SpeechSynthesisUtterance(text)
+      utter.lang = 'es-MX'
+      utter.rate = 1.03
+      window.speechSynthesis.speak(utter)
+    } catch {
+      // ignore speech synthesis errors
+    }
+  }
 
   async function startRecording() {
     setError(null)
@@ -253,6 +278,7 @@ export function VoiceCrmView({
       const { data, error: fnError } = await supabase.functions.invoke('voice-to-crm', {
         body: {
           ...payload,
+          voiceName: selectedVoice,
           cliente: currentCliente
             ? {
                 id: currentCliente.id,
@@ -264,22 +290,25 @@ export function VoiceCrmView({
         },
       })
 
-      if (fnError) {
-        throw new Error(fnError.message)
-      }
+      if (fnError) throw new Error(fnError.message)
+      if (data?.error) throw new Error(String(data.error))
 
-      if (data?.error) {
-        throw new Error(String(data.error))
-      }
-
-      setExtracted(data as ExtractedVisit)
+      const parsed = data as ExtractedVisit
+      setExtracted(parsed)
+      speakConfirmation(
+        `Listo, estructuré la visita con ${parsed.productos.length} productos. Revisa y confirma en un toque.`
+      )
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al invocar voice-to-crm'
       if (payload.textoSimulado) {
+        const fallback = buildFallbackExtraction(payload.textoSimulado)
         setError(
-          `Edge Function voice-to-crm no disponible (${msg}). Se cargó una extracción local de respaldo para que puedas editar y guardar.`
+          `Edge Function voice-to-crm no disponible (${msg}). Se cargó la extracción local para que puedas editar y guardar.`
         )
-        setExtracted(buildFallbackExtraction(payload.textoSimulado))
+        setExtracted(fallback)
+        speakConfirmation(
+          `Listo, detecté ${fallback.productos.length} productos. Puedes confirmar y guardar la visita.`
+        )
       } else {
         setError(
           `Error en Edge Function voice-to-crm: ${msg}. Verifica el despliegue y GEMINI_API_KEY en Supabase Secrets.`
@@ -299,7 +328,6 @@ export function VoiceCrmView({
       const latCheckin = activeCheckIn?.latCheckin ?? currentCliente.lat ?? null
       const lngCheckin = activeCheckIn?.lngCheckin ?? currentCliente.lng ?? null
 
-      // NO enviar distancia_metros ni coincide_ubicacion: el trigger trg_validar_geofence_visita los calcula en Postgres
       const { data: visitaData, error: visitaError } = await supabase
         .from('visitas')
         .insert({
@@ -339,7 +367,6 @@ export function VoiceCrmView({
         }))
 
       if (detallesValidos.length > 0) {
-        // NO restar manualmente inventario_muestras: trg_descontar_muestras lo hace en Postgres
         const { error: detError } = await supabase
           .from('detalle_visita_productos')
           .insert(detallesValidos)
@@ -354,6 +381,7 @@ export function VoiceCrmView({
       setExtracted(null)
       setNotaTexto('')
       onVisitSaved(saved)
+      speakConfirmation('Visita guardada y muestras descontadas de tu maleta.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar visita.')
     } finally {
@@ -362,45 +390,39 @@ export function VoiceCrmView({
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4">
-      {/* Cabecera de cliente / Check-in */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="max-w-3xl mx-auto space-y-5">
+      {/* Cliente activo / selector compacto */}
+      <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         {activeCheckIn ? (
           <>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5" />
                 Check-in GPS activo
               </p>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900">
+              <p className="text-sm font-bold text-slate-900 truncate">
                 {activeCheckIn.cliente.nombre}
-              </h1>
-              <p className="text-xs text-slate-500">
-                {activeCheckIn.cliente.especialidad_o_giro} · Distancia previa:{' '}
-                <span className="font-mono font-semibold">
-                  {formatDistance(activeCheckIn.distanciaMetros)}
-                </span>
               </p>
             </div>
             <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+              className={`rounded-full px-3 py-1 text-xs font-mono font-semibold border ${
                 activeCheckIn.coincideUbicacion
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                   : 'bg-amber-50 border-amber-200 text-amber-800'
               }`}
             >
-              {activeCheckIn.coincideUbicacion ? 'Geocerca <= 200m' : 'Fuera de rango > 200m'}
+              {formatDistance(activeCheckIn.distanciaMetros)} ·{' '}
+              {activeCheckIn.coincideUbicacion ? '<=200m' : '>200m'}
             </span>
           </>
         ) : (
-          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex-1">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Cliente para registrar visita (o haz Check-in desde Ruta)
-              </label>
+          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex-1 min-w-0">
               <select
                 value={selectedClienteId}
                 onChange={(e) => setSelectedClienteId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+                aria-label="Seleccionar cliente"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:border-emerald-600 focus:outline-none"
               >
                 {clientesFallback.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -412,9 +434,9 @@ export function VoiceCrmView({
             <button
               type="button"
               onClick={onGoToRuta}
-              className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0"
+              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 hover:text-emerald-700 px-3 py-2 text-xs font-semibold cursor-pointer shrink-0"
             >
-              Ir a Ruta del Día
+              Elegir en Ruta
             </button>
           </div>
         )}
@@ -424,7 +446,7 @@ export function VoiceCrmView({
       {savedVisita && (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
-          <div className="text-xs sm:text-sm text-emerald-900 space-y-1">
+          <div className="text-xs sm:text-sm text-emerald-900 space-y-0.5">
             <p className="font-bold">Visita guardada y muestras descontadas en tiempo real.</p>
             <p className="font-mono text-xs">
               Geocerca Postgres: {formatDistance(savedVisita.distancia_metros)} ·{' '}
@@ -441,112 +463,148 @@ export function VoiceCrmView({
         </div>
       )}
 
-      {/* Grabadora + Plan B Notas simuladas */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-emerald-600" />
-              Dictado Voice-to-CRM (Gemini 2.5 Flash)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Graba tu nota al salir de la visita o prueba uno de los 2 ejemplos simulados.
-            </p>
-          </div>
+      {/* Hero VoicePharma Live / Dictado (fiel a la captura) */}
+      <div className="rounded-3xl bg-white border border-slate-200 px-4 py-8 sm:px-8 sm:py-10 shadow-xs flex flex-col items-center text-center space-y-6">
+        {/* Toggle Pill: VoicePharma Live | Dictado */}
+        <div className="inline-flex items-center rounded-full bg-slate-100 p-1 border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => setVoiceMode('live')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              voiceMode === 'live'
+                ? 'bg-white text-emerald-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <AudioLines className="h-4 w-4 text-emerald-600" />
+            VoicePharma Live
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceMode('dictado')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              voiceMode === 'dictado'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Mic className="h-4 w-4" />
+            Dictado
+          </button>
+        </div>
 
+        {/* Botón circular central esmeralda */}
+        <div className="flex flex-col items-center space-y-3">
           <button
             type="button"
             disabled={analyzing}
             onClick={recording ? stopRecording : startRecording}
-            className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer shrink-0 ${
+            aria-label={recording ? 'Detener grabación' : 'Iniciar grabación'}
+            className={`h-24 w-24 rounded-full flex items-center justify-center text-white shadow-lg transition-all cursor-pointer disabled:opacity-60 ${
               recording
-                ? 'bg-amber-500 hover:bg-amber-600'
-                : 'bg-emerald-600 hover:bg-emerald-700'
-            } disabled:opacity-60`}
-          >
-            {recording ? (
-              <>
-                <Square className="h-4 w-4 fill-current" />
-                Detener ({seconds}s)
-              </>
-            ) : (
-              <>
-                <Mic className="h-4 w-4" />
-                Grabar nota de voz
-              </>
-            )}
-          </button>
-        </div>
-
-        {/* Plan B: 2 botones de Nota simulada */}
-        <div className="space-y-2 pt-2 border-t border-slate-100">
-          <p className="text-xs font-semibold text-slate-600">
-            Plan B — Notas simuladas (1 clic):
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              disabled={analyzing || recording}
-              onClick={() => {
-                setNotaTexto(PRESET_FARMACIA)
-                void analyzeWithEdgeFunction({ textoSimulado: PRESET_FARMACIA })
-              }}
-              className="text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 p-3 text-xs transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <span className="font-bold text-slate-900 block mb-0.5">
-                Ejemplo Farmacia (Muestras + Anaquel)
-              </span>
-              <span className="text-slate-600 line-clamp-2">{PRESET_FARMACIA}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={analyzing || recording}
-              onClick={() => {
-                setNotaTexto(PRESET_MEDICO)
-                void analyzeWithEdgeFunction({ textoSimulado: PRESET_MEDICO })
-              }}
-              className="text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 p-3 text-xs transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <span className="font-bold text-slate-900 block mb-0.5">
-                Ejemplo Médico (Promoción + Seguimiento)
-              </span>
-              <span className="text-slate-600 line-clamp-2">{PRESET_MEDICO}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Texto manual */}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <textarea
-            rows={2}
-            value={notaTexto}
-            onChange={(e) => setNotaTexto(e.target.value)}
-            placeholder="O escribe/edita aquí tu nota de visita para procesarla con Gemini..."
-            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-emerald-600 focus:outline-none"
-          />
-          <button
-            type="button"
-            disabled={analyzing || !notaTexto.trim()}
-            onClick={() => void analyzeWithEdgeFunction({ textoSimulado: notaTexto.trim() })}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold cursor-pointer shrink-0"
+                ? 'bg-amber-500 hover:bg-amber-600 ring-8 ring-amber-500/20 scale-105'
+                : 'bg-emerald-600 hover:bg-emerald-700 hover:scale-105 ring-8 ring-emerald-500/10'
+            }`}
           >
             {analyzing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-9 w-9 animate-spin" />
+            ) : recording ? (
+              <Square className="h-8 w-8 fill-current" />
+            ) : voiceMode === 'live' ? (
+              <AudioLines className="h-10 w-10" />
             ) : (
-              <Send className="h-4 w-4" />
+              <Mic className="h-10 w-10" />
             )}
-            Estructurar
+          </button>
+
+          <p className="text-sm font-medium text-slate-700">
+            {analyzing
+              ? 'Procesando con Gemini...'
+              : recording
+              ? `Escuchando... ${seconds}s (toca para detener)`
+              : voiceMode === 'live'
+              ? 'Toca para conversar en vivo'
+              : 'Toca para dictar tu nota'}
+          </p>
+
+          {voiceMode === 'live' && (
+            <div className="inline-flex items-center gap-2">
+              <Volume2 className="h-4 w-4 text-emerald-600" />
+              <select
+                value={selectedVoice}
+                onChange={(e) => setSelectedVoice(e.target.value)}
+                aria-label="Seleccionar voz"
+                className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs focus:border-emerald-600 focus:outline-none cursor-pointer"
+              >
+                {VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Barra de input tipo pill: "Dime qué necesitas hacer..." */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!notaTexto.trim() || analyzing) return
+            void analyzeWithEdgeFunction({ textoSimulado: notaTexto.trim() })
+          }}
+          className="w-full max-w-xl"
+        >
+          <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white pl-5 pr-2 py-2 shadow-sm focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/15">
+            <input
+              type="text"
+              value={notaTexto}
+              onChange={(e) => setNotaTexto(e.target.value)}
+              placeholder="Dime qué necesitas hacer..."
+              className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={analyzing || !notaTexto.trim()}
+              aria-label="Enviar"
+              className="h-9 w-9 rounded-full bg-slate-100 hover:bg-emerald-600 hover:text-white disabled:opacity-50 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              {analyzing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUp className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </form>
+
+        {/* Plan B: 2 botones rápidos de nota simulada */}
+        <div className="w-full max-w-xl pt-2 flex flex-wrap items-center justify-center gap-2">
+          <span className="text-[11px] font-medium text-slate-400">Demo rápido:</span>
+          <button
+            type="button"
+            disabled={analyzing || recording}
+            onClick={() => {
+              setNotaTexto(PRESET_FARMACIA)
+              void analyzeWithEdgeFunction({ textoSimulado: PRESET_FARMACIA })
+            }}
+            className="rounded-full border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 px-3 py-1 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-60"
+          >
+            Ejemplo Farmacia
+          </button>
+          <button
+            type="button"
+            disabled={analyzing || recording}
+            onClick={() => {
+              setNotaTexto(PRESET_MEDICO)
+              void analyzeWithEdgeFunction({ textoSimulado: PRESET_MEDICO })
+            }}
+            className="rounded-full border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 px-3 py-1 text-xs font-medium text-slate-700 cursor-pointer disabled:opacity-60"
+          >
+            Ejemplo Médico
           </button>
         </div>
       </div>
-
-      {analyzing && (
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 flex items-center justify-center gap-3 text-sm text-slate-600">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-          Extrayendo productos, muestras y próximos pasos con Gemini...
-        </div>
-      )}
 
       {/* Tarjeta editable en 1 toque */}
       {extracted && (
@@ -671,7 +729,6 @@ export function VoiceCrmView({
             </div>
           </div>
 
-          {/* Productos detectados */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-800">

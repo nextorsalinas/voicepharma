@@ -30,7 +30,7 @@ export default function App() {
   const [perfilError, setPerfilError] = useState<string | null>(null)
   const [visitasHoy, setVisitasHoy] = useState(0)
   const [visitedTodayIds, setVisitedTodayIds] = useState<Set<string>>(new Set())
-  const [activeTab, setActiveTab] = useState<AppTab>('ruta')
+  const [activeTab, setActiveTab] = useState<AppTab>('voz')
   const [activeCheckIn, setActiveCheckIn] = useState<ActiveCheckIn | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [evalsOpen, setEvalsOpen] = useState(false)

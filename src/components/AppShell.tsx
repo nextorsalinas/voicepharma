@@ -14,11 +14,11 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: { id: AppTab; label: string; icon: typeof MapPin }[] = [
+  { id: 'voz', label: 'Visita', icon: Mic },
   { id: 'ruta', label: 'Ruta', icon: MapPin },
-  { id: 'voz', label: 'Voz', icon: Mic },
   { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'metas', label: 'Metas', icon: Target },
-  { id: 'maleta', label: 'Maleta', icon: Briefcase },
+  { id: 'maleta', label: 'Muestras', icon: Briefcase },
 ]
 
 export function AppShell({
