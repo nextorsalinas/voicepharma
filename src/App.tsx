@@ -4,6 +4,8 @@ import { Briefcase, Loader2, MapPin, Mic, Target } from 'lucide-react'
 import { AuthScreen } from './components/AuthScreen'
 import { AppShell } from './components/AppShell'
 import { ProfileModal } from './components/ProfileModal'
+import { RutaView, type ActiveCheckIn } from './components/RutaView'
+import { formatDistance } from './lib/geo'
 import { supabase } from './lib/supabase'
 import type { AppTab, Perfil } from './types/database'
 
@@ -23,22 +25,25 @@ export default function App() {
   const [perfilLoading, setPerfilLoading] = useState(false)
   const [perfilError, setPerfilError] = useState<string | null>(null)
   const [visitasHoy, setVisitasHoy] = useState(0)
+  const [visitedTodayIds, setVisitedTodayIds] = useState<Set<string>>(new Set())
   const [activeTab, setActiveTab] = useState<AppTab>('ruta')
+  const [activeCheckIn, setActiveCheckIn] = useState<ActiveCheckIn | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
 
   const loadUserContext = useCallback(async (userId: string) => {
     setPerfilLoading(true)
     setPerfilError(null)
     try {
-      const [{ data: perfilData, error: pErr }, { count, error: vErr }] = await Promise.all([
-        supabase.from('perfiles').select(PERFIL_COLUMNS).eq('id', userId).single(),
-        supabase
-          .from('visitas')
-          .select('id', { count: 'exact', head: true })
-          .eq('usuario_id', userId)
-          .eq('estatus', 'realizada')
-          .gte('fecha_checkin', getLocalStartOfDayIso()),
-      ])
+      const [{ data: perfilData, error: pErr }, { data: visitasData, error: vErr }] =
+        await Promise.all([
+          supabase.from('perfiles').select(PERFIL_COLUMNS).eq('id', userId).single(),
+          supabase
+            .from('visitas')
+            .select('id, cliente_id')
+            .eq('usuario_id', userId)
+            .eq('estatus', 'realizada')
+            .gte('fecha_checkin', getLocalStartOfDayIso()),
+        ])
 
       if (pErr) {
         setPerfilError(pErr.message)
@@ -47,8 +52,9 @@ export default function App() {
         setPerfil(perfilData as Perfil)
       }
 
-      if (!vErr && typeof count === 'number') {
-        setVisitasHoy(count)
+      if (!vErr && visitasData) {
+        setVisitasHoy(visitasData.length)
+        setVisitedTodayIds(new Set(visitasData.map((v) => v.cliente_id)))
       }
     } finally {
       setPerfilLoading(false)
@@ -77,6 +83,8 @@ export default function App() {
       } else {
         setPerfil(null)
         setVisitasHoy(0)
+        setVisitedTodayIds(new Set())
+        setActiveCheckIn(null)
       }
     })
 
@@ -146,36 +154,73 @@ export default function App() {
         onOpenProfile={() => setProfileOpen(true)}
         onSignOut={handleSignOut}
       >
-        <div className="p-4 sm:p-6">
-          {activeTab === 'ruta' && (
-            <TabPlaceholder
-              icon={MapPin}
-              title="Ruta del Día"
-              description="Aquí cargaremos el mapa Leaflet con tus 12 paradas optimizadas y check-in GPS."
-            />
-          )}
-          {activeTab === 'voz' && (
-            <TabPlaceholder
-              icon={Mic}
-              title="Voice-to-CRM"
-              description="Grabadora de voz conectada a Gemini para estructurar visitas y muestras en 1 toque."
-            />
-          )}
-          {activeTab === 'metas' && (
-            <TabPlaceholder
-              icon={Target}
-              title="Metas Mensuales"
-              description="Avance en vivo de médicos, farmacias y nutriólogos desde v_avance_metas_representante."
-            />
-          )}
-          {activeTab === 'maleta' && (
-            <TabPlaceholder
-              icon={Briefcase}
-              title="Maleta de Muestras"
-              description="Inventario en tiempo real de tus 20 productos con alertas de stock bajo."
-            />
-          )}
-        </div>
+        {activeTab === 'ruta' && (
+          <RutaView
+            perfil={perfil}
+            visitedTodayIds={visitedTodayIds}
+            onStartVoiceCheckIn={(checkIn) => {
+              setActiveCheckIn(checkIn)
+              setActiveTab('voz')
+            }}
+          />
+        )}
+
+        {activeTab !== 'ruta' && (
+          <div className="p-4 sm:p-6">
+            {activeTab === 'voz' && (
+              <div className="space-y-4">
+                {activeCheckIn && (
+                  <div className="rounded-2xl bg-white border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                        Check-in activo
+                      </p>
+                      <p className="text-base font-bold text-slate-900">
+                        {activeCheckIn.cliente.nombre}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {activeCheckIn.cliente.especialidad_o_giro} · Distancia:{' '}
+                        <span className="font-mono font-semibold">
+                          {formatDistance(activeCheckIn.distanciaMetros)}
+                        </span>
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+                        activeCheckIn.coincideUbicacion
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      {activeCheckIn.coincideUbicacion
+                        ? 'Geocerca <= 200m'
+                        : 'Fuera de rango > 200m'}
+                    </span>
+                  </div>
+                )}
+                <TabPlaceholder
+                  icon={Mic}
+                  title="Voice-to-CRM"
+                  description="Grabadora de voz conectada a Gemini para estructurar visitas y muestras en 1 toque."
+                />
+              </div>
+            )}
+            {activeTab === 'metas' && (
+              <TabPlaceholder
+                icon={Target}
+                title="Metas Mensuales"
+                description="Avance en vivo de médicos, farmacias y nutriólogos desde v_avance_metas_representante."
+              />
+            )}
+            {activeTab === 'maleta' && (
+              <TabPlaceholder
+                icon={Briefcase}
+                title="Maleta de Muestras"
+                description="Inventario en tiempo real de tus 20 productos con alertas de stock bajo."
+              />
+            )}
+          </div>
+        )}
       </AppShell>
 
       {profileOpen && (
