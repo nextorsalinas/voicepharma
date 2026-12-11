@@ -108,15 +108,15 @@ export function AuthScreen() {
     <div className="min-h-dvh md:h-dvh w-full max-w-full bg-slate-50 text-slate-900 overflow-x-hidden md:overflow-hidden flex flex-col">
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 w-full max-w-[1440px] mx-auto">
         {/* Columna storytelling */}
-        <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-4 sm:px-8 md:px-7 lg:px-12 py-5 sm:py-8 md:py-5 lg:py-8 flex flex-col justify-between gap-4 md:gap-3 md:overflow-hidden">
-          <div className="min-w-0 space-y-4 sm:space-y-6 md:space-y-3.5 lg:space-y-5 max-w-xl md:my-auto">
-            <div className="flex items-center max-w-full overflow-hidden md:pb-4 lg:pb-5 xl:pb-6">
+        <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-4 sm:px-8 md:px-7 lg:px-12 py-2 sm:py-4 md:py-2 lg:py-4 flex flex-col justify-between gap-2 md:gap-2 md:overflow-hidden">
+          <div className="min-w-0 space-y-2 sm:space-y-3 md:space-y-2 lg:space-y-3 max-w-xl md:my-auto">
+            <div className="flex items-center max-w-full overflow-hidden py-0 my-0">
               <img
                 src="/logo.webp"
                 alt="VoicePharma CRM"
-                className="md:hidden h-14 sm:h-20 w-auto max-w-full object-contain object-left select-none"
+                className="md:hidden h-28 sm:h-36 w-auto max-w-full object-contain object-left select-none"
               />
-              <div className="hidden md:flex w-[224px] lg:w-[280px] xl:w-[328px] max-w-full aspect-[4.4/1] overflow-hidden items-center justify-center">
+              <div className="hidden md:flex w-[420px] lg:w-[520px] xl:w-[600px] max-w-full aspect-[4.4/1] overflow-hidden items-center justify-center">
                 <img
                   src="/logo.webp"
                   alt="VoicePharma CRM"
