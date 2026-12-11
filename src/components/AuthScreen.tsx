@@ -108,13 +108,13 @@ export function AuthScreen() {
     <div className="min-h-dvh md:h-dvh w-full max-w-full bg-slate-50 text-slate-900 overflow-x-hidden md:overflow-hidden flex flex-col">
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 w-full max-w-[1440px] mx-auto">
         {/* Columna storytelling */}
-        <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-5 sm:px-8 md:px-7 lg:px-12 py-8 sm:py-10 md:py-5 lg:py-8 flex flex-col justify-between gap-6 md:gap-3 md:overflow-hidden">
-          <div className="min-w-0 space-y-6 sm:space-y-7 md:space-y-3.5 lg:space-y-5 max-w-xl md:my-auto">
+        <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-4 sm:px-8 md:px-7 lg:px-12 py-5 sm:py-8 md:py-5 lg:py-8 flex flex-col justify-between gap-4 md:gap-3 md:overflow-hidden">
+          <div className="min-w-0 space-y-4 sm:space-y-6 md:space-y-3.5 lg:space-y-5 max-w-xl md:my-auto">
             <div className="flex items-center max-w-full overflow-hidden md:pb-4 lg:pb-5 xl:pb-6">
               <img
                 src="/logo.webp"
                 alt="VoicePharma CRM"
-                className="md:hidden h-20 sm:h-24 w-auto max-w-full object-contain object-left select-none"
+                className="md:hidden h-14 sm:h-20 w-auto max-w-full object-contain object-left select-none"
               />
               <div className="hidden md:flex w-[224px] lg:w-[280px] xl:w-[328px] max-w-full aspect-[4.4/1] overflow-hidden items-center justify-center">
                 <img
@@ -125,11 +125,11 @@ export function AuthScreen() {
               </div>
             </div>
 
-            <div className="space-y-3 md:space-y-2 lg:space-y-3">
-              <h1 className="font-display font-bold text-3xl sm:text-4xl md:text-[30px] lg:text-[40px] xl:text-[46px] tracking-tight text-slate-950 leading-[1.06] text-balance break-words">
+            <div className="space-y-2 md:space-y-2 lg:space-y-3">
+              <h1 className="font-display font-bold text-[26px] sm:text-4xl md:text-[30px] lg:text-[40px] xl:text-[46px] tracking-tight text-slate-950 leading-[1.08] text-balance break-words">
                 Tu voz llena el CRM en 15 segundos.
               </h1>
-              <p className="text-base sm:text-lg md:text-[13px] lg:text-[15px] xl:text-base text-slate-600 leading-relaxed md:leading-snug lg:leading-relaxed max-w-lg">
+              <p className="text-sm sm:text-base md:text-[13px] lg:text-[15px] xl:text-base text-slate-600 leading-snug lg:leading-relaxed max-w-lg">
                 Los representantes en campo pierden horas capturando visitas. Habla al salir del
                 consultorio o farmacia: la IA estructura productos, valida tu ubicación a 200 m y
                 descuenta tus muestras en 1 toque.
@@ -138,14 +138,14 @@ export function AuthScreen() {
 
             <div
               aria-label="Flujo de captura en campo"
-              className="flex flex-wrap items-center gap-2 md:gap-1.5 lg:gap-2"
+              className="flex flex-wrap items-center gap-1.5 lg:gap-2"
             >
               {FLOW_STEPS.map((step) => {
                 const Icon = step.icon
                 return (
                   <div
                     key={step.id}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 md:px-2.5 md:py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-xs md:text-[11px] lg:text-xs font-semibold text-slate-800 max-w-full"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-[11px] lg:text-xs font-semibold text-slate-800 max-w-full"
                   >
                     <Icon className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     <span className="truncate">{step.label}</span>
@@ -154,13 +154,13 @@ export function AuthScreen() {
               })}
             </div>
 
-            {/* CTA demo en vivo (1 clic) */}
-            <div className="pt-1 md:pt-5 lg:pt-7 xl:pt-8 space-y-2.5 max-w-md">
+            {/* CTA demo en vivo */}
+            <div className="pt-0.5 md:pt-5 lg:pt-7 xl:pt-8 space-y-2 max-w-md">
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => void signInDemo(getOrAssignDemoEmail(), 'demo')}
-                className="w-full min-h-[52px] md:min-h-[44px] lg:min-h-[50px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-70 text-white font-display font-bold text-base md:text-sm lg:text-base shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full min-h-[48px] md:min-h-[44px] lg:min-h-[50px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-70 text-white font-display font-bold text-sm sm:text-base md:text-sm lg:text-base shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 {loadingMode === 'demo' ? (
                   <>
@@ -176,7 +176,7 @@ export function AuthScreen() {
                 )}
               </button>
 
-              <p className="text-xs md:text-[11px] lg:text-xs text-slate-500 leading-relaxed md:leading-snug break-words">
+              <p className="text-[11px] lg:text-xs text-slate-500 leading-snug break-words">
                 {savedDemoEmail ? (
                   <>
                     Sesión asignada para este navegador:{' '}
@@ -199,9 +199,9 @@ export function AuthScreen() {
         </section>
 
         {/* Columna de acceso */}
-        <section className="min-w-0 min-h-0 md:col-span-5 px-5 sm:px-8 md:px-6 lg:px-10 py-8 sm:py-10 md:py-5 flex flex-col justify-center bg-slate-50 md:overflow-hidden">
-          <div className="w-full max-w-md mx-auto space-y-5 md:space-y-3.5 lg:space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 md:p-5 lg:p-6 space-y-4 md:space-y-3.5 lg:space-y-4">
+        <section className="min-w-0 min-h-0 md:col-span-5 px-4 sm:px-8 md:px-6 lg:px-10 py-5 sm:py-8 md:py-5 flex flex-col justify-center bg-slate-50 md:overflow-hidden">
+          <div className="w-full max-w-md mx-auto space-y-4 md:space-y-3.5 lg:space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 md:p-5 lg:p-6 space-y-3.5 lg:space-y-4">
               <div>
                 <h2 className="font-display font-bold text-lg md:text-base lg:text-lg text-slate-900">
                   {mode === 'login' ? 'Acceso con tu cuenta' : 'Crear cuenta'}
@@ -329,7 +329,7 @@ export function AuthScreen() {
                 type="button"
                 disabled={isBusy}
                 onClick={() => void signInDemo(PRESENTER_EMAIL, 'presenter')}
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-emerald-700 underline decoration-slate-300 hover:decoration-emerald-500 underline-offset-4 transition-colors disabled:opacity-50 cursor-pointer py-1 px-2"
+                className="w-full md:w-auto min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl md:rounded-none border border-slate-200 md:border-0 bg-white md:bg-transparent px-4 py-2.5 md:py-1 md:px-2 text-xs font-semibold md:font-medium text-slate-700 md:text-slate-500 hover:text-emerald-700 hover:border-emerald-300 md:underline decoration-slate-300 hover:decoration-emerald-500 underline-offset-4 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs md:shadow-none"
               >
                 {loadingMode === 'presenter' ? (
                   <>
