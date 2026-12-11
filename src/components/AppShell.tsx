@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Briefcase, LogOut, MapPin, Mic, Target, UserCircle2 } from 'lucide-react'
+import { Briefcase, LogOut, MapPin, Mic, Target, UserCircle2, Users } from 'lucide-react'
 import type { AppTab, Perfil } from '../types/database'
 
 interface AppShellProps {
@@ -16,6 +16,7 @@ interface AppShellProps {
 const NAV_ITEMS: { id: AppTab; label: string; icon: typeof MapPin }[] = [
   { id: 'ruta', label: 'Ruta', icon: MapPin },
   { id: 'voz', label: 'Voz', icon: Mic },
+  { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'metas', label: 'Metas', icon: Target },
   { id: 'maleta', label: 'Maleta', icon: Briefcase },
 ]
@@ -137,7 +138,7 @@ export function AppShell({
       </div>
 
       {/* Móvil (< md): Barra de navegación inferior fija (h-14) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white border-t border-slate-200 grid grid-cols-4">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white border-t border-slate-200 grid grid-cols-5">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon
           const isActive = activeTab === item.id

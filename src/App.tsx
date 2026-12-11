@@ -3,6 +3,8 @@ import type { Session } from '@supabase/supabase-js'
 import { Loader2 } from 'lucide-react'
 import { AuthScreen } from './components/AuthScreen'
 import { AppShell } from './components/AppShell'
+import { ClientesView } from './components/ClientesView'
+import { HarnessEvalsView } from './components/HarnessEvalsView'
 import { MaletaView } from './components/MaletaView'
 import { MetasView } from './components/MetasView'
 import { ProfileModal } from './components/ProfileModal'
@@ -31,7 +33,19 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('ruta')
   const [activeCheckIn, setActiveCheckIn] = useState<ActiveCheckIn | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [evalsOpen, setEvalsOpen] = useState(false)
   const [dataRefreshTick, setDataRefreshTick] = useState(0)
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        setEvalsOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const refreshTodayVisits = useCallback(async (userId: string) => {
     const { data: visitasData, error: vErr } = await supabase
@@ -191,11 +205,13 @@ export default function App() {
                 onGoToRuta={() => setActiveTab('ruta')}
               />
             )}
+            {activeTab === 'clientes' && <ClientesView perfil={perfil} />}
             {activeTab === 'metas' && (
               <MetasView
                 perfil={perfil}
                 visitasHoy={visitasHoy}
                 refreshTick={dataRefreshTick}
+                onNewVisit={() => setActiveTab('voz')}
               />
             )}
             {activeTab === 'maleta' && (
@@ -212,6 +228,10 @@ export default function App() {
           onUpdated={(updated) => setPerfil(updated)}
           onSignOut={handleSignOut}
         />
+      )}
+
+      {evalsOpen && (
+        <HarnessEvalsView perfil={perfil} onClose={() => setEvalsOpen(false)} />
       )}
     </>
   )

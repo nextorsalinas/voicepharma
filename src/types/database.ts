@@ -108,4 +108,4 @@ export interface AvanceMetasRepresentante {
   realizadas_nutriologos: number
 }
 
-export type AppTab = 'ruta' | 'voz' | 'metas' | 'maleta'
+export type AppTab = 'ruta' | 'voz' | 'clientes' | 'metas' | 'maleta'

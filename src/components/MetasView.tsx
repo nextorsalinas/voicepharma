@@ -11,11 +11,13 @@ import {
 import { formatDistance } from '../lib/geo'
 import { supabase } from '../lib/supabase'
 import type { AvanceMetasRepresentante, Perfil } from '../types/database'
+import { VisitDetailModal } from './VisitDetailModal'
 
 interface MetasViewProps {
   perfil: Perfil
   visitasHoy: number
   refreshTick: number
+  onNewVisit?: () => void
 }
 
 interface VisitaHoyRow {
@@ -34,9 +36,10 @@ function getLocalStartOfDayIso(): string {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString()
 }
 
-export function MetasView({ perfil, visitasHoy, refreshTick }: MetasViewProps) {
+export function MetasView({ perfil, visitasHoy, refreshTick, onNewVisit }: MetasViewProps) {
   const [avance, setAvance] = useState<AvanceMetasRepresentante | null>(null)
   const [visitasRecientes, setVisitasRecientes] = useState<VisitaHoyRow[]>([])
+  const [selectedVisit, setSelectedVisit] = useState<{ id: string; nombre: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -255,7 +258,14 @@ export function MetasView({ perfil, visitasHoy, refreshTick }: MetasViewProps) {
             {visitasRecientes.map((v) => {
               const clienteObj = Array.isArray(v.clientes) ? v.clientes[0] : v.clientes
               return (
-                <div key={v.id} className="py-3 flex items-start justify-between gap-3">
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() =>
+                    setSelectedVisit({ id: v.id, nombre: clienteObj?.nombre ?? 'Cliente' })
+                  }
+                  className="w-full text-left py-3 px-2 -mx-2 rounded-xl hover:bg-slate-50 flex items-start justify-between gap-3 transition-colors cursor-pointer"
+                >
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -282,12 +292,21 @@ export function MetasView({ perfil, visitasHoy, refreshTick }: MetasViewProps) {
                       })}
                     </p>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>
         )}
       </div>
+
+      {selectedVisit && (
+        <VisitDetailModal
+          visitaId={selectedVisit.id}
+          clienteNombre={selectedVisit.nombre}
+          onClose={() => setSelectedVisit(null)}
+          onNewVisit={onNewVisit}
+        />
+      )}
     </div>
   )
 }
