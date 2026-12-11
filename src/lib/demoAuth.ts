@@ -35,6 +35,14 @@ export function getOrAssignDemoEmail(): string {
   }
 }
 
+export function getSavedDemoEmail(): string | null {
+  try {
+    return localStorage.getItem(DEMO_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
 export function clearAssignedDemoEmail(): void {
   try {
     localStorage.removeItem(DEMO_STORAGE_KEY)

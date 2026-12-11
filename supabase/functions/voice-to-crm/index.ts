@@ -129,35 +129,52 @@ Analiza el audio o texto de la visita de campo y devuelve EXCLUSIVAMENTE un obje
       })
     }
 
-    const geminiResp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        geminiApiKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1,
-          },
-        }),
-      }
+    // gemini-2.5-flash ya no está disponible para llaves nuevas: usamos 3.5 Flash-Lite (rápido)
+    // con respaldo automático a 3.5 Flash si el primero falla o está saturado.
+    const preferred = Deno.env.get('GEMINI_MODEL')
+    const models = [preferred, 'gemini-3.5-flash-lite', 'gemini-3.5-flash'].filter(
+      (m, i, arr): m is string => Boolean(m) && arr.indexOf(m) === i
     )
 
-    if (!geminiResp.ok) {
-      const errText = await geminiResp.text()
+    let geminiResp: Response | null = null
+    let lastError = ''
+    for (const model of models) {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1,
+            },
+          }),
+        }
+      )
+      if (resp.ok) {
+        geminiResp = resp
+        break
+      }
+      lastError = `${model} (${resp.status}): ${await resp.text()}`
+      // Errores del request (400) no se arreglan cambiando de modelo
+      if (resp.status === 400) break
+    }
+
+    if (!geminiResp) {
       return new Response(
-        JSON.stringify({
-          error: `Error Gemini v1beta (${geminiResp.status}): ${errText}`,
-        }),
+        JSON.stringify({ error: `Error Gemini v1beta ${lastError}` }),
         { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
     const geminiJson = await geminiResp.json()
-    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}'
+    const rawText =
+      (geminiJson?.candidates?.[0]?.content?.parts ?? [])
+        .filter((p: { text?: string; thought?: boolean }) => p.text && !p.thought)
+        .map((p: { text: string }) => p.text)
+        .join('') || '{}'
     const parsed = JSON.parse(rawText)
 
     // Guardrail anti-alucinación: filtrar producto_id que no existan en el catálogo real

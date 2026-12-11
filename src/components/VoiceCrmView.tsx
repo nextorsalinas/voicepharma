@@ -13,6 +13,7 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react'
+import { useGeminiLive } from '../hooks/useGeminiLive'
 import { formatDistance } from '../lib/geo'
 import { supabase } from '../lib/supabase'
 import type {
@@ -109,6 +110,8 @@ export function VoiceCrmView({
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
   const textInputRef = useRef<HTMLInputElement | null>(null)
+  const live = useGeminiLive()
+  const liveActive = live.status === 'connecting' || live.status === 'listening'
 
   useEffect(() => {
     if (activeCheckIn?.cliente.id) {
@@ -246,6 +249,40 @@ export function VoiceCrmView({
         setError(`No se pudo acceder al micrófono: ${rawMsg}`)
       }
       textInputRef.current?.focus()
+    }
+  }
+
+  useEffect(() => {
+    if (live.error) {
+      setError(`Gemini Live: ${live.error} Cambié a modo Dictado para que no pierdas la visita.`)
+      setVoiceMode('dictado')
+    }
+  }, [live.error])
+
+  async function startLive() {
+    setError(null)
+    setSavedVisita(null)
+    setExtracted(null)
+    // Si falla (p. ej. WebSocket bloqueado), el efecto de live.error pasa a Dictado (Plan B)
+    await live.start({
+      voiceName: selectedVoice,
+      cliente: currentCliente
+        ? {
+            nombre: currentCliente.nombre,
+            tipo_cliente: currentCliente.tipo_cliente,
+            especialidad_o_giro: currentCliente.especialidad_o_giro ?? undefined,
+          }
+        : null,
+    })
+  }
+
+  function finishLive() {
+    const transcript = live.stop()
+    if (transcript) {
+      setNotaTexto(transcript)
+      void analyzeWithEdgeFunction({ textoSimulado: transcript })
+    } else {
+      setError('No se escuchó ninguna nota en la conversación. Intenta de nuevo o usa Dictado.')
     }
   }
 
@@ -498,13 +535,14 @@ export function VoiceCrmView({
         </div>
       )}
 
-      {/* Hero VoicePharma Live / Dictado (fiel a la captura) */}
+      {/* Hero VoicePharma Live / Dictado */}
       <div className="rounded-3xl bg-white border border-slate-200 px-4 py-8 sm:px-8 sm:py-10 shadow-xs flex flex-col items-center text-center space-y-6">
         {/* Toggle Pill: VoicePharma Live | Dictado */}
         <div className="inline-flex items-center rounded-full bg-slate-100 p-1 border border-slate-200/80">
           <button
             type="button"
             onClick={() => setVoiceMode('live')}
+            disabled={liveActive || recording}
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               voiceMode === 'live'
                 ? 'bg-white text-emerald-700 shadow-xs'
@@ -517,6 +555,7 @@ export function VoiceCrmView({
           <button
             type="button"
             onClick={() => setVoiceMode('dictado')}
+            disabled={liveActive || recording}
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               voiceMode === 'dictado'
                 ? 'bg-white text-slate-900 shadow-xs'
@@ -532,18 +571,35 @@ export function VoiceCrmView({
         <div className="flex flex-col items-center space-y-3">
           <button
             type="button"
-            disabled={analyzing}
-            onClick={recording ? stopRecording : startRecording}
-            aria-label={recording ? 'Detener grabación' : 'Iniciar grabación'}
+            disabled={analyzing || live.status === 'connecting'}
+            onClick={() => {
+              if (voiceMode === 'live') {
+                if (liveActive) finishLive()
+                else void startLive()
+              } else if (recording) {
+                stopRecording()
+              } else {
+                void startRecording()
+              }
+            }}
+            aria-label={
+              voiceMode === 'live'
+                ? liveActive
+                  ? 'Terminar conversación'
+                  : 'Conversar en vivo'
+                : recording
+                  ? 'Detener grabación'
+                  : 'Iniciar grabación'
+            }
             className={`h-24 w-24 rounded-full flex items-center justify-center text-white shadow-lg transition-all cursor-pointer disabled:opacity-60 ${
-              recording
-                ? 'bg-amber-500 hover:bg-amber-600 ring-8 ring-amber-500/20 scale-105'
+              recording || live.status === 'listening'
+                ? `bg-amber-500 hover:bg-amber-600 ring-8 ring-amber-500/20 scale-105 ${live.speaking ? 'animate-pulse' : ''}`
                 : 'bg-emerald-600 hover:bg-emerald-700 hover:scale-105 ring-8 ring-emerald-500/10'
             }`}
           >
-            {analyzing ? (
+            {analyzing || live.status === 'connecting' ? (
               <Loader2 className="h-9 w-9 animate-spin" />
-            ) : recording ? (
+            ) : recording || live.status === 'listening' ? (
               <Square className="h-8 w-8 fill-current" />
             ) : voiceMode === 'live' ? (
               <AudioLines className="h-10 w-10" />
@@ -555,6 +611,12 @@ export function VoiceCrmView({
           <p className="text-sm font-medium text-slate-700">
             {analyzing
               ? 'Procesando con Gemini...'
+              : live.status === 'connecting'
+              ? 'Conectando con Gemini Live...'
+              : live.status === 'listening'
+              ? live.speaking
+                ? 'Vera está hablando... (puedes interrumpirla)'
+                : 'Te escucho. Toca para terminar y generar la tarjeta'
               : recording
               ? `Escuchando... ${seconds}s (toca para detener)`
               : voiceMode === 'live'
@@ -568,6 +630,7 @@ export function VoiceCrmView({
               <select
                 value={selectedVoice}
                 onChange={(e) => setSelectedVoice(e.target.value)}
+                disabled={liveActive}
                 aria-label="Seleccionar voz"
                 className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs focus:border-emerald-600 focus:outline-none cursor-pointer"
               >
@@ -581,11 +644,36 @@ export function VoiceCrmView({
           )}
         </div>
 
+        {voiceMode === 'live' && live.turns.length > 0 && (
+          <div
+            aria-live="polite"
+            className="w-full max-w-xl max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-left"
+          >
+            {live.turns.map((t, i) => (
+              <div key={i} className={`flex ${t.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <p
+                  className={`max-w-[85%] rounded-2xl px-3 py-1.5 text-xs sm:text-sm leading-snug ${
+                    t.role === 'user'
+                      ? 'bg-emerald-600 text-white rounded-br-md'
+                      : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
+                  }`}
+                >
+                  {t.text}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Barra de input tipo pill: "Dime qué necesitas hacer..." */}
         <form
           onSubmit={(e) => {
             e.preventDefault()
             if (!notaTexto.trim() || analyzing) return
+            if (live.status === 'listening') {
+              if (live.sendText(notaTexto)) setNotaTexto('')
+              return
+            }
             void analyzeWithEdgeFunction({ textoSimulado: notaTexto.trim() })
           }}
           className="w-full max-w-xl"

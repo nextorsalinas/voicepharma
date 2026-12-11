@@ -125,7 +125,7 @@ export function RutaView({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-12 md:h-[calc(100vh-3.5rem)]">
+    <div className="grid grid-cols-1 md:grid-cols-12 md:h-full">
       {/* Mapa: arriba en móvil (~42vh), derecha en escritorio (col-span-7) */}
       <div className="order-1 md:order-2 md:col-span-7 h-[42vh] min-h-[260px] md:h-full border-b md:border-b-0 md:border-l border-slate-200 bg-slate-100">
         <RouteMap
