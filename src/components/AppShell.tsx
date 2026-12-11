@@ -265,19 +265,19 @@ export function AppShell({
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Encabezado superior */}
-        <header className="h-[52px] md:h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 z-20">
-          <div className="min-w-0 flex items-center gap-1">
+        <header className="h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 z-20">
+          <div className="min-w-0 flex items-center gap-1.5">
             {/* Marca compacta en móvil (también abre Evals con 3 toques) */}
             <button
               type="button"
               onClick={handleBrandTap}
               aria-label="VoicePharma"
-              className="md:hidden w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center shrink-0 bg-white cursor-pointer"
+              className="md:hidden w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 bg-white cursor-pointer"
             >
               <img
                 src="/vp-mark.jpg"
                 alt=""
-                className="w-full h-full object-contain scale-[1.35] mix-blend-multiply select-none pointer-events-none"
+                className="w-full h-full object-contain scale-[1.45] mix-blend-multiply select-none pointer-events-none"
               />
             </button>
             <button
@@ -314,13 +314,13 @@ export function AppShell({
             <button
               type="button"
               onClick={() => onSelectTab('voz')}
-              aria-label="Ir a Registrar Visita"
-              className="h-9 w-[120px] sm:w-[140px] rounded-xl overflow-hidden flex items-center justify-center hover:bg-slate-50 transition-colors active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0"
+              aria-label="Ir a Agente"
+              className="h-11 w-[144px] sm:w-[164px] rounded-xl overflow-hidden flex items-center justify-center hover:bg-slate-50 transition-colors active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0"
             >
               <img
                 src="/logo.webp"
                 alt="VoicePharma"
-                className="w-[122%] max-w-none h-auto object-contain mix-blend-multiply select-none pointer-events-none"
+                className="w-[126%] max-w-none h-auto object-contain mix-blend-multiply select-none pointer-events-none"
               />
             </button>
             <button

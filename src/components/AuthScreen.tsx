@@ -111,11 +111,13 @@ export function AuthScreen() {
         <section className="min-w-0 min-h-0 md:col-span-7 bg-white md:border-r border-slate-200 px-4 sm:px-8 md:px-7 lg:px-12 py-2 sm:py-4 md:py-2 lg:py-4 flex flex-col justify-between gap-2 md:gap-2 md:overflow-hidden">
           <div className="min-w-0 space-y-2 sm:space-y-3 md:space-y-2 lg:space-y-3 max-w-xl md:my-auto">
             <div className="flex items-center max-w-full overflow-hidden py-0 my-0">
-              <img
-                src="/logo.webp"
-                alt="VoicePharma CRM"
-                className="md:hidden h-28 sm:h-36 w-auto max-w-full object-contain object-left select-none"
-              />
+              <div className="md:hidden w-[280px] sm:w-[340px] max-w-full aspect-[4.4/1] overflow-hidden flex items-center justify-start">
+                <img
+                  src="/logo.webp"
+                  alt="VoicePharma CRM"
+                  className="w-[124%] max-w-none h-auto object-contain select-none pointer-events-none"
+                />
+              </div>
               <div className="hidden md:flex w-[420px] lg:w-[520px] xl:w-[600px] max-w-full aspect-[4.4/1] overflow-hidden items-center justify-center">
                 <img
                   src="/logo.webp"
